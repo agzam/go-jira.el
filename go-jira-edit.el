@@ -96,11 +96,11 @@ CONTEXT is a plist with ticket bounds.  If nil, uses current context."
       (save-restriction
         (widen)
         (goto-char (go-jira-edit--ticket-heading-start (plist-get ctx :start)))
-        (let* ((element (org-element-at-point))
-               (raw-value (org-element-property :raw-value element)))
+        ;; With its tags: Org reads a summary ending in :word: as one.
+        (let ((heading (substring-no-properties (org-get-heading nil t t t))))
           ;; Strip the "KEY: " prefix to get just the title
-          (when (and raw-value (string-match "^[A-Z]+-[0-9]+:?\\s-*\\(.+\\)" raw-value))
-            (match-string 1 raw-value)))))))
+          (when (string-match "^[A-Z][A-Z0-9_]*-[0-9]+:?\\s-*\\(.+\\)" heading)
+            (match-string 1 heading)))))))
 
 (defun go-jira-edit--extract-description (&optional context)
   "Extract the description content as Org-mode text.
@@ -260,7 +260,7 @@ If buffer is narrowed, uses narrowed bounds instead of absolute positions."
               (goto-char (line-beginning-position)))
             (let* ((element (org-element-at-point))
                    (heading (org-element-property :raw-value element))
-                   (key (when (and heading (string-match "\\([A-Z]+-[0-9]+\\)" heading))
+                   (key (when (and heading (string-match "\\([A-Z][A-Z0-9_]*-[0-9]+\\)" heading))
                           (match-string 1 heading)))
                    (level (org-outline-level)))
               (list :key key
@@ -276,7 +276,7 @@ If buffer is narrowed, uses narrowed bounds instead of absolute positions."
         (when (= (org-outline-level) 2)
           (let* ((element (org-element-at-point))
                  (heading (org-element-property :raw-value element))
-                 (key (when (string-match "\\([A-Z]+-[0-9]+\\)" heading)
+                 (key (when (string-match "\\([A-Z][A-Z0-9_]*-[0-9]+\\)" heading)
                         (match-string 1 heading)))
                  (start (org-element-property :begin element))
                  (end (org-element-property :end element)))
@@ -572,9 +572,10 @@ later edit amends it rather than posting a copy."
          (comments-changed (> (length comments) 0))
          ;; Convert to Jira format
          (title-text title-org)
-         (desc-jira (if (and desc-org (not (string-empty-p desc-org)))
-                        (go-jira-markup-from-org desc-org)
-                      ""))
+         (desc-jira (when desc-changed
+                      (if (and desc-org (not (string-empty-p desc-org)))
+                          (go-jira-markup-from-org desc-org)
+                        "")))
          (json-file (make-temp-file "jira-edit-" nil ".json"))
          (editor-script (make-temp-file "jira-editor-" nil ".sh")))
 
@@ -602,8 +603,11 @@ later edit amends it rather than posting a copy."
                          request-count
                          (+ (if (or title-changed desc-changed) 1 0)
                             (if comments-changed (length comments) 0))))
-              (let ((fields-json (json-encode (list :fields (list :summary title-text
-                                                                  :description desc-jira)))))
+              ;; Only the changed fields: a board shows its descriptions without
+              ;; a Description heading, so an unchanged one reads as empty.
+              (let ((fields-json (json-encode
+                                  (list :fields (append (when title-changed (list :summary title-text))
+                                                        (when desc-changed (list :description desc-jira)))))))
                 (with-temp-file json-file
                   (insert fields-json))
 

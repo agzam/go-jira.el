@@ -17,7 +17,10 @@
 ;;; Code:
 
 (require 'buttercup)
+(require 'org)
+(require 'test-check)
 (require 'go-jira-markup)
+(require 'go-jira-test-gen)
 
 (describe "go-jira-markup-to-org"
 
@@ -314,170 +317,7 @@
         (expect result :to-match "||.*H1.*||.*H2.*||")
         (expect result :to-match "|.*C1.*|.*C2.*|")))))
 
-(describe "go-jira-markup round-trip (jira → org → jira)"
-
-  (it "round-trips bold text"
-    (let* ((input "Some *bold* text")
-           (org (go-jira-markup-to-org input))
-           (back (go-jira-markup-from-org org)))
-      (expect back :to-equal input)))
-
-  (it "round-trips numbered lists"
-    (let* ((input "# Item 1\n# Item 2\n# Item 3")
-           (org (go-jira-markup-to-org input))
-           (back (go-jira-markup-from-org org)))
-      (expect back :to-equal input)))
-
-  (it "round-trips noformat blocks with asterisk lines"
-    (let* ((input "{noformat}\n* could use incrementalLoadError state\n* another line\n{noformat}")
-           (org (go-jira-markup-to-org input))
-           (back (go-jira-markup-from-org org)))
-      (expect back :to-equal (string-trim input))))
-
-  (it "round-trips noformat blocks with #+ lines"
-    (let* ((input "{noformat}\n#+begin_src python\nfoo\n#+end_src\n{noformat}")
-           (org (go-jira-markup-to-org input))
-           (back (go-jira-markup-from-org org)))
-      (expect back :to-equal (string-trim input))))
-
-  (it "round-trips code blocks with language"
-    (let* ((input "{code:python}\ndef hello():\n    pass\n{code}")
-           (org (go-jira-markup-to-org input))
-           (back (go-jira-markup-from-org org)))
-      ;; Pandoc may add trailing newline before {code} - normalize
-      (expect (replace-regexp-in-string "\n\n{code}" "\n{code}" back)
-              :to-equal (string-trim input))))
-
-  (it "round-trips links"
-    (let* ((input "[link text|https://example.com]")
-           (org (go-jira-markup-to-org input))
-           (back (go-jira-markup-from-org org)))
-      (expect back :to-equal input)))
-
-  (it "round-trips plain text unchanged"
-    (let* ((input "Just plain text with no markup")
-           (org (go-jira-markup-to-org input))
-           (back (go-jira-markup-from-org org)))
-      (expect back :to-equal input)))
-
-  (it "round-trips tables"
-    (let* ((input "||Header 1||Header 2||\n|Cell 1|Cell 2|\n|Cell 3|Cell 4|")
-           (org (go-jira-markup-to-org input))
-           (back (go-jira-markup-from-org org)))
-      ;; Pandoc may add spaces around cell content
-      (expect back :to-match "||.*Header 1.*||.*Header 2.*||")
-      (expect back :to-match "|.*Cell 1.*|.*Cell 2.*|")
-      (expect back :to-match "|.*Cell 3.*|.*Cell 4.*|")))
-
-  (it "round-trips headings via Org headings"
-    (let* ((input "h1. Main heading\nh2. Sub heading")
-           (org (go-jira-markup-to-org input))
-           (back (go-jira-markup-from-org org)))
-      (expect back :to-match "^h1\\. .*Main heading")
-      (expect back :to-match "^h2\\. .*Sub heading")))
-
-  (it "round-trips bulleted lists"
-    (let* ((input "* Item A\n* Item B\n* Item C")
-           (org (go-jira-markup-to-org input))
-           (back (go-jira-markup-from-org org)))
-      (expect back :to-equal input)))
-
-  (it "round-trips nested bulleted lists"
-    (let* ((input "* One\n** Two\n*** Three")
-           (org (go-jira-markup-to-org input))
-           (back (go-jira-markup-from-org org)))
-      (expect back :to-equal input)))
-
-  (it "round-trips numbered lists with nested bullets"
-    (let* ((input "# Top\n#* Sub A\n#* Sub B\n# Next")
-           (org (go-jira-markup-to-org input))
-           (back (go-jira-markup-from-org org)))
-      (expect back :to-equal input)))
-
-  (it "round-trips italic text"
-    (let* ((input "Some _italic_ text")
-           (org (go-jira-markup-to-org input))
-           (back (go-jira-markup-from-org org)))
-      (expect back :to-equal input)))
-
-  (it "round-trips strikethrough text"
-    (let* ((input "Some -strikethrough- text")
-           (org (go-jira-markup-to-org input))
-           (back (go-jira-markup-from-org org)))
-      (expect back :to-equal input)))
-
-  (it "round-trips superscript and subscript"
-    (let* ((input "x^2^ and H~2~O")
-           (org (go-jira-markup-to-org input))
-           (back (go-jira-markup-from-org org)))
-      (expect back :to-equal input)))
-
-  (it "round-trips citation text"
-    (let* ((input "Some ??citation text?? here")
-           (org (go-jira-markup-to-org input))
-           (back (go-jira-markup-from-org org)))
-      (expect back :to-equal input)))
-
-  (it "round-trips color markup"
-    (let* ((input "{color:red}colored text{color}")
-           (org (go-jira-markup-to-org input))
-           (back (go-jira-markup-from-org org)))
-      (expect back :to-equal input)))
-
-  (it "round-trips code blocks without language"
-    (let* ((input "{code}\nsome code\n{code}")
-           (org (go-jira-markup-to-org input))
-           (back (go-jira-markup-from-org org)))
-      (expect back :to-equal (string-trim input))))
-
-  (it "is idempotent after first pass (no continued drift)"
-    ;; The critical property: after one round-trip, subsequent trips
-    ;; produce the same output (the conversion stabilizes)
-    (let* ((input "h1. Title\n\nSome *bold*, _italic_, -strike-, +under+, {{code}} text.\n^super^ and ~sub~ and ??cite??.\n{color:red}red{color}.\n\n# Item 1\n#* Sub A\n# Item 2\n\n{code:python}\ndef test():\n    pass\n{code}\n\n{code}\nplain code\n{code}\n\n||H1||H2||\n|C1|C2|")
-           (org1 (go-jira-markup-to-org input))
-           (jira1 (go-jira-markup-from-org org1))
-           (org2 (go-jira-markup-to-org jira1))
-           (jira2 (go-jira-markup-from-org org2)))
-      (expect jira2 :to-equal jira1))))
-
 (describe "Code blocks with complex JSON content"
-
-  (describe "JSON with nested objects and escaped quotes"
-
-    (it "round-trips JSON code block with nested structure"
-      (let* ((input "{code:json}\n{\n  \"completionState\": \"FAILED\",\n  \"datasetStatuses\": {\n    \"48728\": {\n      \"extractionEndMode\": \"fullLoadEnd\",\n      \"completionState\": \"COMPLETED\"\n    },\n    \"48729\": {\n      \"extractionEndMode\": \"fullLoadPartial\",\n      \"completionState\": \"FAILED\"\n    }\n  }\n}\n{code}")
-             (org (go-jira-markup-to-org input))
-             (back (go-jira-markup-from-org org)))
-        ;; Normalize trailing newlines that pandoc may add/remove
-        (expect (string-trim back) :to-equal (string-trim input))))
-
-    (it "preserves JSON structure through multiple round-trips"
-      (let* ((input "{code:json}\n{\n  \"test\": \"value\",\n  \"nested\": {\n    \"key\": \"data\"\n  }\n}\n{code}")
-             (org1 (go-jira-markup-to-org input))
-             (jira1 (go-jira-markup-from-org org1))
-             (org2 (go-jira-markup-to-org jira1))
-             (jira2 (go-jira-markup-from-org org2))
-             (org3 (go-jira-markup-to-org jira2))
-             (jira3 (go-jira-markup-from-org org3)))
-        ;; After multiple round-trips, output should stabilize
-        (expect (string-trim jira3) :to-equal (string-trim jira2))
-        (expect (string-trim jira2) :to-equal (string-trim jira1))))
-
-    (it "does not corrupt escaped quotes in JSON"
-      (let* ((input "{code:json}\n{\"key\": \"value with \\\"quotes\\\"\"}\n{code}")
-             (org (go-jira-markup-to-org input))
-             (back (go-jira-markup-from-org org)))
-        (expect back :to-match "\\\"quotes\\\\\"")))
-
-    (it "preserves newlines in JSON code blocks"
-      (let* ((input "{code:json}\n{\n  \"line1\": \"value1\",\n  \"line2\": \"value2\"\n}\n{code}")
-             (org (go-jira-markup-to-org input))
-             (back (go-jira-markup-from-org org)))
-        ;; Should have real newlines, not escaped ones like \n or \\n
-        (expect (string-trim back) :to-equal (string-trim input))
-        (expect back :not :to-match "\\\\n")  ; No double-escaped newlines
-        (expect back :not :to-match "\\\\\\\\")  ; No escaped backslashes
-        )))
 
   (describe "Code blocks without language (NOLANG marker handling)"
 
@@ -505,21 +345,6 @@
         (expect (string-trim jira3) :to-equal (string-trim jira2)))))
 
   (describe "Edge cases with special characters"
-
-    (it "handles code blocks with curly braces"
-      (let* ((input "{code:javascript}\nfunction test() { return {}; }\n{code}")
-             (org (go-jira-markup-to-org input))
-             (back (go-jira-markup-from-org org)))
-        (expect back :to-match "{ return {}; }")
-        (expect (string-trim back) :to-equal (string-trim input))))
-
-    (it "handles code blocks with backslashes"
-      (let* ((input "{code:bash}\necho \"path\\\\to\\\\file\"\n{code}")
-             (org (go-jira-markup-to-org input))
-             (back (go-jira-markup-from-org org)))
-        (expect back :to-match "path\\\\\\\\to\\\\\\\\file")
-        ;; Should not have triple or quadruple backslashes
-        (expect back :not :to-match "\\\\\\\\\\\\\\\\")))
 
     (it "handles empty code blocks"
       (let* ((input "{code:python}\n\n{code}")
@@ -659,14 +484,6 @@
            (back (go-jira-markup-from-org org)))
       (expect (string-trim back) :to-equal (string-trim input))))
 
-  (it "handles three consecutive code blocks"
-    (let* ((input "{code:python}\na\n{code}\n\n{code:bash}\nb\n{code}\n\n{code:json}\n{}\n{code}")
-           (org (go-jira-markup-to-org input))
-           (back (go-jira-markup-from-org org)))
-      (expect back :to-match "{code:python}")
-      (expect back :to-match "{code:bash}")
-      (expect back :to-match "{code:json}")))
-
   (it "handles NOLANG block between two language blocks"
     (let* ((input "{code:python}\nfoo\n{code}\n\n{code}\nplain\n{code}\n\n{code:bash}\nbar\n{code}")
            (org (go-jira-markup-to-org input))
@@ -677,117 +494,7 @@
       ;; The plain block should be {code}...{code}
       (expect back :to-match "plain"))))
 
-(describe "Code blocks: special characters in content preserved"
-
-  (it "preserves underscores inside code blocks"
-    (let* ((input "{code:python}\nexit_status = get_value()\nmy_var = another_func()\n{code}")
-           (org (go-jira-markup-to-org input))
-           (back (go-jira-markup-from-org org)))
-      (expect (string-trim back) :to-equal (string-trim input))))
-
-  (it "preserves caret inside code blocks (not superscript)"
-    (let* ((input "{code:python}\nresult = x^2\nflags = a ^ b\n{code}")
-           (org (go-jira-markup-to-org input))
-           (back (go-jira-markup-from-org org)))
-      (expect (string-trim back) :to-equal (string-trim input))))
-
-  (it "preserves tilde inside code blocks (not subscript)"
-    (let* ((input "{code:bash}\ncd ~/projects\nfind . -name \"*.tmp\" ~ -delete\n{code}")
-           (org (go-jira-markup-to-org input))
-           (back (go-jira-markup-from-org org)))
-      (expect back :to-match "~/projects")))
-
-  (it "preserves {color:red} as literal text inside code blocks"
-    (let* ((input "{code:xml}\n<span style=\"{color:red}\">test</span>\n{code}")
-           (org (go-jira-markup-to-org input))
-           (back (go-jira-markup-from-org org)))
-      (expect (string-trim back) :to-equal (string-trim input)))))
-
 (describe "Underscores in words (variable names, file paths, identifiers)"
-
-  (describe "Basic underscore preservation"
-
-    (it "preserves underscores in variable names"
-      (let* ((input "Variable names: my_variable, another_var, some_function_name")
-             (org (go-jira-markup-to-org input))
-             (back (go-jira-markup-from-org org)))
-        (expect back :to-match "my_variable")
-        (expect back :to-match "another_var")
-        (expect back :to-match "some_function_name")
-        (expect back :not :to-match "{~}")  ; No subscript markup
-        (expect back :to-equal input)))  ; Perfect round-trip
-
-    (it "preserves underscores in file paths"
-      (let* ((input "File: /path/to/my_file.txt and another_file_name.json")
-             (org (go-jira-markup-to-org input))
-             (back (go-jira-markup-from-org org)))
-        (expect back :to-match "my_file")
-        (expect back :to-match "another_file_name")
-        (expect back :to-equal input)))
-
-    (it "preserves underscores in code identifiers"
-      (let* ((input "Constants: MAX_SIZE, MIN_VALUE, DEFAULT_CONFIG")
-             (org (go-jira-markup-to-org input))
-             (back (go-jira-markup-from-org org)))
-        (expect back :to-match "MAX_SIZE")
-        (expect back :to-match "MIN_VALUE")
-        (expect back :to-match "DEFAULT_CONFIG")
-        (expect back :to-equal input)))
-
-    (it "handles multiple underscores in one word"
-      (let* ((input "Complex: this_is_a_long_variable_name")
-             (org (go-jira-markup-to-org input))
-             (back (go-jira-markup-from-org org)))
-        (expect back :to-match "this_is_a_long_variable_name")
-        (expect back :not :to-match "{~}")
-        (expect back :to-equal input))))
-
-  (describe "Distinguishing underscores from emphasis"
-
-    (it "distinguishes between underscore words and actual emphasis"
-      (let* ((input "Variable: my_var but also _actual italic_ text")
-             (org (go-jira-markup-to-org input))
-             (back (go-jira-markup-from-org org)))
-        (expect back :to-match "my_var")
-        (expect back :to-match "_actual italic_")
-        (expect back :to-equal input)))
-
-    (it "distinguishes between underscore words and actual subscript"
-      (let* ((input "Variable: my_var but subscript: H~2~O")
-             (org (go-jira-markup-to-org input))
-             (back (go-jira-markup-from-org org)))
-        (expect back :to-match "my_var")
-        (expect back :to-match "H~2~O")
-        (expect back :to-equal input))))
-
-  (describe "Underscores in code blocks"
-
-    (it "preserves underscores in code blocks"
-      (let* ((input "{code:python}\ndef my_function(param_name):\n    result_value = process_data(param_name)\n    return result_value\n{code}")
-             (org (go-jira-markup-to-org input))
-             (back (go-jira-markup-from-org org)))
-        (expect back :to-match "my_function")
-        (expect back :to-match "param_name")
-        (expect back :to-match "result_value")
-        (expect back :to-match "process_data")))
-
-    (it "preserves underscores in bash commands"
-      (let* ((input "{code:bash}\ncd /path/to/my_project\nnpm run build_production\n./scripts/deploy_to_staging.sh\n{code}")
-             (org (go-jira-markup-to-org input))
-             (back (go-jira-markup-from-org org)))
-        (expect back :to-match "my_project")
-        (expect back :to-match "build_production")
-        (expect back :to-match "deploy_to_staging")))
-
-    (it "preserves underscores in SQL"
-      (let* ((input "{code:sql}\nSELECT user_id, user_name, created_at\nFROM user_table\nWHERE status_code = 'ACTIVE'\n{code}")
-             (org (go-jira-markup-to-org input))
-             (back (go-jira-markup-from-org org)))
-        (expect back :to-match "user_id")
-        (expect back :to-match "user_name")
-        (expect back :to-match "created_at")
-        (expect back :to-match "user_table")
-        (expect back :to-match "status_code"))))
 
   (describe "Edge cases"
 
@@ -819,25 +526,7 @@
              (org (go-jira-markup-to-org input))
              (back (go-jira-markup-from-org org)))
         (expect back :to-match "my_function")
-        (expect back :to-match "another_func"))))
-
-  (describe "Multiple round-trips with underscores"
-
-    (it "is idempotent with underscored variables"
-      (let* ((input "Content with my_variable and *bold* and _italic_")
-             (org1 (go-jira-markup-to-org input))
-             (jira1 (go-jira-markup-from-org org1))
-             (org2 (go-jira-markup-to-org jira1))
-             (jira2 (go-jira-markup-from-org org2))
-             (org3 (go-jira-markup-to-org jira2))
-             (jira3 (go-jira-markup-from-org org3)))
-        ;; Should stabilize immediately
-        (expect jira1 :to-equal jira2)
-        (expect jira2 :to-equal jira3)
-        ;; Should preserve content
-        (expect jira1 :to-match "my_variable")
-        (expect jira1 :to-match "\\*bold\\*")
-        (expect jira1 :to-match "_italic_")))))
+        (expect back :to-match "another_func")))))
 
 (describe "go-jira-markup--find-pandoc"
 
@@ -923,18 +612,6 @@
 
   (describe "Image round-trip: Jira→Org→Jira"
 
-    (it "round-trips bare image reference"
-      (let* ((jira "Some text before.\n\n!screenshot.png!\n\nSome text after.")
-             (org (go-jira-markup-to-org jira))
-             (jira-back (go-jira-markup-from-org org)))
-        (expect jira-back :to-match "!screenshot.png!")))
-
-    (it "round-trips image with width attribute"
-      (let* ((jira "!image.png|width=535!")
-             (org (go-jira-markup-to-org jira))
-             (jira-back (go-jira-markup-from-org org)))
-        (expect jira-back :to-match "!image.png|width=535!")))
-
     (it "round-trips image with cache path rewriting"
       (let* ((go-jira-markup--attachment-map
               '(("image.png" . (:id "12345" :attrs nil
@@ -946,17 +623,6 @@
         (expect org :to-match "#\\+ATTR_ORG: :width 400")
         (expect jira-back :to-match "!image.png|width=400!")))
 
-    (it "round-trips mixed content: text + image + code block"
-      (let* ((jira (concat "h2. Overview\n\n"
-                           "See this screenshot:\n\n"
-                           "!screenshot.png|width=600!\n\n"
-                           "{code:python}\ndef hello():\n    pass\n{code}"))
-             (org (go-jira-markup-to-org jira))
-             (jira-back (go-jira-markup-from-org org)))
-        (expect jira-back :to-match "!screenshot.png|width=600!")
-        (expect jira-back :to-match "def hello")
-        (expect jira-back :to-match "h2\\.")))
-
     (it "round-trips image in comment body with surrounding markup"
       (let* ((jira (concat "rejecting this as it's no longer reproducible:\n\n"
                            "!image-20260128-204716.png|width=793,alt=\"image-20260128-204716.png\"!"))
@@ -964,5 +630,101 @@
              (jira-back (go-jira-markup-from-org org)))
         (expect jira-back :to-match "!image-20260128-204716.png|width=793!")))))
 
+;;; Properties over generated documents
+
+(defun go-jira-markup-tests--src-code (org)
+  "Return the code of ORG, a single src block, with Org's comma escapes removed."
+  (when (string-match "\\`#\\+begin_src[^\n]*\n\\(\\(?:.\\|\n\\)*?\\)\n?#\\+end_src\\'" org)
+    (org-unescape-code-in-string (match-string 1 org))))
+
+(describe "go-jira-markup properties"
+
+  (it "keeps the Org view of a Jira document through a save that changes nothing"
+    ;; A title-only edit sends the description back through this round trip.
+    (tc/checking "Jira view survives a save" 40 [jira go-jira-test-gen-jira]
+      (let ((org (go-jira-markup-to-org jira)))
+        (expect (go-jira-markup-to-org (go-jira-markup-from-org org)) :to-equal org))))
+
+  (it "sends the Jira it wrote for an Org document again after a view"
+    (tc/checking "posted Org survives a view" 40 [org go-jira-test-gen-org]
+      (let ((jira (go-jira-markup-from-org org)))
+        (expect (go-jira-markup-from-org (go-jira-markup-to-org jira)) :to-equal jira))))
+
+  (it "shows the code of a Jira code block unchanged"
+    (tc/checking "code in the view" 50 [lang (gen/elements '("" ":python" ":elisp"))
+                                       code go-jira-test-gen-code]
+      (expect (go-jira-markup-tests--src-code
+               (go-jira-markup-to-org (format "{code%s}\n%s\n{code}" lang code)))
+              :to-equal code)))
+
+  (it "sends the code of an Org src block unchanged"
+    (tc/checking "code sent" 50 [code go-jira-test-gen-code]
+      (expect (go-jira-markup-from-org
+               (format "#+begin_src python\n%s\n#+end_src" (org-escape-code-in-string code)))
+              :to-equal (format "{code:python}\n%s\n{code}" code))))
+
+  (it "converts any text without signaling or returning pandoc's warnings"
+    (tc/checking "any text" 40 [text go-jira-test-gen-text]
+      (dolist (out (list (go-jira-markup-to-org text) (go-jira-markup-from-org text)))
+        (expect (or out "") :not :to-match "\\[WARNING\\]\\|pandoc:")))))
+
+(describe "go-jira-markup cases the properties found"
+
+  (it "keeps headings below level 3"
+    (expect (go-jira-markup-from-org "**** alpha") :to-equal "h4. alpha"))
+
+  (it "drops the width of an image inside a list item rather than send the attribute line"
+    (expect (go-jira-markup-to-org "* !pic.png|width=300!") :to-equal "- [[file:pic.png]]"))
+
+  (it "writes one attribute line for an image shown twice"
+    (expect (go-jira-markup-to-org "!pic.png|width=300! alpha\n\n!pic.png|width=300!")
+            :to-equal "[[file:pic.png]] alpha\n\n#+ATTR_ORG: :width 300\n[[file:pic.png]]"))
+
+  (it "keeps backslashes and dollar signs in Org text"
+    (expect (go-jira-markup-from-org "C:\\temp\\new and \\d+") :to-equal "C:\\temp\\new and \\d\\+")
+    (expect (go-jira-markup-from-org "uses $name$ and $5 and $^$") :to-equal "uses $name$ and $5 and $^$"))
+
+  (it "reads the escapes pandoc writes for +, ~ and | as the characters"
+    (expect (go-jira-markup-to-org "C\\+\\+ and \\~/path and cat x \\| grep y")
+            :to-equal "C++ and ~/path and cat x | grep y"))
+
+  (it "keeps a block after a list out of the list"
+    (expect (go-jira-markup-from-org "- alpha\n\n#+begin_example\nx = 1\n#+end_example")
+            :to-equal "* alpha\n\n{noformat}\nx = 1\n{noformat}"))
+
+  (it "keeps a blank line that is all of a noformat block"
+    (expect (go-jira-markup-from-org "#+begin_example\n\n#+end_example") :to-equal "{noformat}\n\n{noformat}"))
+
+  (it "keeps escaped parens in code and the escape that stops a Jira icon"
+    (expect (go-jira-markup-from-org "#+begin_src elisp\n(re-search-forward \"\\\\(foo\\\\)\")\n#+end_src")
+            :to-equal "{code:elisp}\n(re-search-forward \"\\\\(foo\\\\)\")\n{code}")
+    (expect (go-jira-markup-from-org "option (x) or f(a)") :to-equal "option \\(x) or f(a)"))
+
+  (it "keeps the indentation of code"
+    (expect (go-jira-markup-from-org "#+begin_src python\n  indented\n#+end_src")
+            :to-equal "{code:python}\n  indented\n{code}"))
+
+  (it "leaves a caret or an underscore without braces alone"
+    (expect (go-jira-markup-from-org "x^2 and a_b") :to-equal "x^2 and a_b"))
+
+  (it "keeps superscript within a line and without spaces"
+    (expect (go-jira-markup-to-org "* x^2\n\nx^alpha^ and x^2 and y^3")
+            :to-equal "- x^2\n\nx^{alpha} and x^2 and y^3"))
+
+  (it "keeps a color tag inside a code block from pairing with a later one"
+    (expect (go-jira-markup-to-org "{noformat}\n{color:red}\n{noformat}\n\n* {color:red}alpha{color}")
+            :to-equal "#+begin_example\n{color:red}\n#+end_example\n\n- {color:red}alpha{color}")
+    (expect (go-jira-markup-from-org "#+begin_example\n{color:red}\n#+end_example\n\n- {color:red}alpha{color}")
+            :to-equal "{noformat}\n{color:red}\n{noformat}\n* {color:red}alpha{color}"))
+
+  (it "drops the zero-width space pandoc puts before a # or * that starts an Org line"
+    (expect (go-jira-markup-from-org "\u200b#1") :to-equal "#1")
+    (expect (go-jira-markup-from-org "#+begin_quote\n\u200b#1\n#+end_quote") :to-equal "bq. #1")
+    (expect (go-jira-markup-from-org "#+begin_quote\n\u200b* x\n#+end_quote") :to-equal "bq. \\* x")))
+
 (provide 'go-jira-markup-tests)
+
+;; Local Variables:
+;; read-symbol-shorthands: (("gen/" . "test-check-gen-") ("tc/" . "test-check-"))
+;; End:
 ;;; go-jira-markup-tests.el ends here

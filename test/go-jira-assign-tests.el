@@ -15,6 +15,7 @@
 ;;; Code:
 
 (require 'buttercup)
+(require 'go-jira-test-specs)
 
 (unless (featurep 'consult)
   (provide 'consult))
@@ -49,6 +50,7 @@ ACCOUNT-ID, DISPLAY-NAME and EMAIL mirror the fields the API returns."
 
 (describe "go-jira--parse-assignable-users"
   (it "extracts account id, display name and email"
+    (expect (go-jira-assign-tests--user "a1" "Ann" "ann@x.io") :to-conform-to :jira/assignable-user)
     (expect (go-jira--parse-assignable-users
              (list (go-jira-assign-tests--user "a1" "Ann" "ann@x.io")
                    (go-jira-assign-tests--user "b2" "Bob" "bob@x.io")))

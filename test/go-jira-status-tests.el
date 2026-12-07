@@ -15,6 +15,7 @@
 ;;; Code:
 
 (require 'buttercup)
+(require 'go-jira-test-specs)
 
 (unless (featurep 'consult)
   (provide 'consult))
@@ -53,6 +54,8 @@ ID, NAME, TO-NAME and CATEGORY-KEY mirror the fields the API returns."
                (list (go-jira-status-tests--transition "31" "To Review" "Code Review" "indeterminate")
                      (go-jira-status-tests--transition "41" "Done" "Done" "done"))
                parsed)
+      (dolist (transition (gethash 'transitions parsed))
+        (expect transition :to-conform-to :jira/transition-option))
       (expect (go-jira--parse-transitions parsed)
               :to-equal
               '((:id "31" :name "To Review" :to-name "Code Review" :category-key "indeterminate")

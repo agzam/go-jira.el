@@ -225,38 +225,6 @@ Returns a hash-table mapping comment-id (string) to parent-id (string)."
       (error nil))
     parent-map))
 
-(defun go-jira--thread-comments (comments parent-map)
-  "Organise COMMENTS into threaded display order using PARENT-MAP.
-COMMENTS is the flat list from the API (chronological, oldest first).
-PARENT-MAP is a hash-table of child-id -> parent-id strings.
-
-Returns a list of (COMMENT . IS-REPLY) cons cells where top-level
-comments appear newest-first and replies sit chronologically under
-their parent."
-  (if (zerop (hash-table-count parent-map))
-      ;; No threading info - fall back to simple reverse (current behaviour)
-      (mapcar (lambda (c) (cons c nil)) (reverse comments))
-    (let ((children-map (make-hash-table :test 'equal))
-          top-level
-          result)
-      ;; Partition into top-level vs replies
-      (dolist (c comments)
-        (let* ((id (format "%s" (gethash 'id c)))
-               (parent-id (gethash id parent-map)))
-          (if parent-id
-              (push c (gethash parent-id children-map))
-            (push c top-level))))
-      ;; top-level is newest-first (push reversed the chronological input).
-      ;; children-map values are likewise reversed; we nreverse them below so
-      ;; replies read chronologically under each parent.
-      (dolist (parent top-level)
-        (push (cons parent nil) result)
-        (let* ((pid (format "%s" (gethash 'id parent)))
-               (replies (nreverse (gethash pid children-map))))
-          (dolist (reply replies)
-            (push (cons reply t) result))))
-      (nreverse result))))
-
 ;;; Public API - Ticket information
 
 (defun go-jira-summary (ticket)

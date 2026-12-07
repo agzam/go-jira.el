@@ -15,6 +15,7 @@
 ;;; Code:
 
 (require 'buttercup)
+(require 'go-jira-test-specs)
 
 (unless (featurep 'consult)
   (provide 'consult))
@@ -37,6 +38,9 @@
 
 (describe "go-jira-eldoc--parse-info"
   (it "extracts summary, status and category"
+    (expect (go-jira-test-specs-parse
+             "{\"fields\":{\"summary\":\"Fix the thing\",\"status\":{\"name\":\"In Progress\",\"statusCategory\":{\"key\":\"indeterminate\"}}}}")
+            :to-conform-to :jira/hovered-issue)
     (expect (go-jira-eldoc--parse-info
              "{\"fields\":{\"summary\":\"Fix the thing\",\"status\":{\"name\":\"In Progress\",\"statusCategory\":{\"key\":\"indeterminate\"}}}}")
             :to-equal '(:summary "Fix the thing" :status "In Progress" :category "indeterminate")))

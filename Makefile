@@ -14,6 +14,8 @@ BATCH     = $(EMACS) -Q --batch --init-directory=$(SANDBOX) \
 	--eval "(package-initialize)"
 
 DEPS      = buttercup consult s markdown-mode embark
+TEST_CHECK_URL = https://github.com/agzam/test-check.el
+SPEC_URL       = https://github.com/agzam/spec.el
 
 # E2E files talk to a real Jira and mutate a ticket; they never run under `test'.
 E2E_FILES  := $(wildcard test/*e2e*.el)
@@ -29,13 +31,22 @@ help:
 	@echo "  make check-compile Check for clean byte-compilation"
 	@echo "  make clean         Remove the sandbox and byte-compiled files"
 
-deps:
+$(SANDBOX):
+	@mkdir -p $(SANDBOX)
+
+# package-vc-install records each clone in the sandbox's projects.eld and
+# fails when the directory is missing.  test-check and spec are not on MELPA yet.
+deps: | $(SANDBOX)
 	@echo "Installing dependencies into $(ELPA)"
 	$(BATCH) --eval "(package-refresh-contents)" \
-	--eval "(dolist (p '($(DEPS))) (unless (package-installed-p p) (package-install p)))"
+	--eval "(dolist (p '($(DEPS))) (unless (package-installed-p p) (package-install p)))" \
+	--eval "(unless (package-installed-p 'test-check) (package-vc-install \"$(TEST_CHECK_URL)\"))" \
+	--eval "(unless (package-installed-p 'spec) (package-vc-install \"$(SPEC_URL)\"))"
 
+# Without the backtrace, a failure prints buttercup's report, not the suite.
 test:
 	$(BATCH) -L . -L test \
+	--eval "(setq backtrace-on-error-noninteractive nil)" \
 	$(foreach f,$(TEST_FILES),-l $(notdir $(f))) \
 	--funcall buttercup-run
 

@@ -33,6 +33,8 @@
 ;;; Code:
 
 (require 'cl-lib)
+(require 'seq)
+(require 'subr-x)
 
 ;;; Image attachment support
 
@@ -68,7 +70,7 @@ EXTRA-ARGS is an optional list of additional command-line arguments."
     (let ((args (append (list (point-min) (point-max)
                               (go-jira-markup--find-pandoc)
                               t            ; delete input
-                              t            ; output to current buffer
+                              '(t nil)     ; output to current buffer; drop pandoc's warnings
                               nil          ; display
                               "-f" from "-t" to
                               "--wrap=none")
@@ -100,6 +102,24 @@ Stores the mapping in `go-jira-markup--placeholders'."
                 (regexp-quote (car pair)) (cdr pair) text t t)))
   text)
 
+(defconst go-jira-markup--jira-block-rx
+  "{code\\(?::[^}]*\\)?}\\(?:.\\|\n\\)*?{code}\\|{noformat}\\(?:.\\|\n\\)*?{noformat}"
+  "Regexp of Jira code and noformat blocks.")
+
+(defconst go-jira-markup--jira-code-rx
+  (concat go-jira-markup--jira-block-rx "\\|{{.*?}}")
+  "Regexp of Jira code and noformat blocks and monospace spans.")
+
+(defun go-jira-markup--outside (rx fn text)
+  "Return TEXT with FN applied to each stretch outside the matches of RX.
+Pandoc reads code verbatim, so rewriting markup inside it corrupts it."
+  (named-let walk ((start 0) (acc nil))
+    (if-let* ((beg (string-match rx text start)))
+        (let ((end (match-end 0)))
+          (walk end (cons (substring text beg end)
+                          (cons (funcall fn (substring text start beg)) acc))))
+      (apply #'concat (reverse (cons (funcall fn (substring text start)) acc))))))
+
 ;;; Jira → Org: pre-processing (protect Pandoc-lossy elements)
 
 (defun go-jira-markup--jira-pre-process (text)
@@ -110,7 +130,7 @@ Protects elements that Pandoc handles incorrectly:
 - Citation: ??text?? (Pandoc converts to em-dash, lossy)
 - Color: {color:X}text{color} (Pandoc strips entirely)
 - Code blocks without language: {code}...{code} (Pandoc guesses java)
-- Code blocks with missing newlines: {code:X}content{code} (Pandoc needs newlines)"
+- Code blocks without newlines: {code:X}content{code} (Pandoc needs them)"
   (setq go-jira-markup--placeholders nil)
 
   ;; FIRST: Normalize code blocks and mark NOLANG in one pass.
@@ -182,79 +202,82 @@ Protects elements that Pandoc handles incorrectly:
   ;; We rewrite them before Pandoc so they point to the cache, and record
   ;; width attributes for insertion as #+ATTR_ORG after Pandoc runs.
   ;; External URLs (!http://...!) are left alone — Pandoc handles those fine.
+  ;; The same pass protects escapes, superscript, subscript and citation.
   (setq go-jira-markup--image-widths nil)
-  (setq text (replace-regexp-in-string
-              "!\\([^!\n|]+\\(?:\\.[a-zA-Z0-9]+\\)\\)\\(?:|\\([^!\n]*\\)\\)?!"
-              (lambda (match)
-                (let* ((filename (match-string 1 match))
-                       (attrs (match-string 2 match))
-                       (attachment (assoc filename go-jira-markup--attachment-map))
-                       (cache-path (when attachment (plist-get (cdr attachment) :cache-path)))
-                       ;; Extract width from attrs.  Must use save-match-data
-                       ;; because string-match clobbers the match data that
-                       ;; replace-regexp-in-string needs for the replacement range.
-                       (width (when attrs
-                                (save-match-data
-                                  (when (string-match "width=\\([0-9]+\\)" attrs)
-                                    (match-string 1 attrs))))))
-                  (if (or (string-prefix-p "http://" filename)
-                          (string-prefix-p "https://" filename))
-                      ;; External URL — leave for Pandoc
-                      match
-                    ;; Record width for #+ATTR_ORG insertion in post-process
-                    (when width
-                      (push (cons (or cache-path filename) width)
-                            go-jira-markup--image-widths))
-                    ;; Rewrite to cache path if we have attachment info
-                    (if cache-path
-                        (format "!%s!" cache-path)
-                      ;; No attachment map or unknown filename — keep bare filename
-                      (format "!%s!" filename)))))
-              text))
+  (setq text (go-jira-markup--outside go-jira-markup--jira-code-rx
+                                      #'go-jira-markup--jira-protect-inline text))
 
-  ;; Protect superscript: ^text^ → placeholder
-  ;; Must not match ^{text} in code blocks (already handled by pandoc)
-  (setq text (replace-regexp-in-string
-              "\\^\\([^^]+?\\)\\^"
-              (lambda (match)
-                (let ((content (match-string 1 match)))
-                  (go-jira-markup--placeholder
-                   "SUP" (format "^{%s}" content))))
-              text))
+  ;; Protect color: {color:X}text{color} → placeholder.  A color span may
+  ;; hold monospace and line breaks, but never a code block.
+  (go-jira-markup--outside
+   go-jira-markup--jira-block-rx
+   (lambda (s)
+     (replace-regexp-in-string "{color:[^}]+}\\(?:.\\|\n\\)*?{color}"
+                               (lambda (match) (go-jira-markup--placeholder "COLOR" match))
+                               s))
+   text))
 
-  ;; Protect subscript: ~text~ → placeholder
-  (setq text (replace-regexp-in-string
-              "~\\([^~]+?\\)~"
-              (lambda (match)
-                (let ((content (match-string 1 match)))
-                  (go-jira-markup--placeholder
-                   "SUB" (format "_{%s}" content))))
-              text))
+(defun go-jira-markup--jira-image (match)
+  "Return the Jira image reference MATCH pointing at its cached file.
+Records the width of an image with one for the Org attribute line."
+  (let* ((filename (match-string 1 match))
+         (attrs (match-string 2 match))
+         (attachment (assoc filename go-jira-markup--attachment-map))
+         (cache-path (when attachment (plist-get (cdr attachment) :cache-path)))
+         ;; save-match-data: replace-regexp-in-string needs the match data
+         (width (when attrs
+                  (save-match-data
+                    (when (string-match "width=\\([0-9]+\\)" attrs)
+                      (match-string 1 attrs))))))
+    (if (or (string-prefix-p "http://" filename)
+            (string-prefix-p "https://" filename))
+        ;; External URL — leave for Pandoc
+        match
+      (when width
+        (push (cons (or cache-path filename) width) go-jira-markup--image-widths))
+      (format "!%s!" (or cache-path filename)))))
 
-  ;; Protect citation: ??text?? → placeholder (will become /text/ in org)
-  (setq text (replace-regexp-in-string
-              "\\?\\?\\([^?]+?\\)\\?\\?"
-              (lambda (match)
-                (let ((content (match-string 1 match)))
-                  (go-jira-markup--placeholder
-                   "CITE" (format "/«%s»/" content))))
-              text))
+(defun go-jira-markup--jira-unescape (text)
+  "Return Jira TEXT with \\+, \\^, \\~ and \\| read as the bare characters.
+Pandoc's Jira writer escapes them, but its reader keeps the backslash.
+\\| stays in a table row, where a bare pipe would split an Org table cell."
+  (mapconcat (lambda (line)
+               (replace-regexp-in-string
+                (if (string-match-p "\\`[ \t]*|" line) "\\\\\\([+^~]\\)" "\\\\\\([+^~|]\\)")
+                (lambda (m)
+                  (let ((char (match-string 1 m)))
+                    ;; ESCB: `go-jira-markup--jira-post-process-org' guards + and |
+                    (go-jira-markup--placeholder (if (member char '("+" "|")) "ESCB" "ESC") char)))
+                line))
+             (split-string text "\n")
+             "\n"))
 
-  ;; Protect color: {color:X}text{color} → placeholder
-  (setq text (replace-regexp-in-string
-              "{color:\\([^}]+\\)}\\(\\(?:.\\|\n\\)*?\\){color}"
-              (lambda (match)
-                (let ((color (match-string 1 match))
-                      (content (match-string 2 match)))
-                  (go-jira-markup--placeholder
-                   "COLOR" (format "{color:%s}%s{color}" color content))))
-              text))
-
-  text)
+(defun go-jira-markup--jira-protect-inline (text)
+  "Return Jira TEXT, free of code, with pandoc-lossy inline markup protected.
+Superscript, subscript and citation hold no line break and start and end
+with a non-space."
+  (thread-last
+    text
+    (replace-regexp-in-string "!\\([^!\n|]+\\(?:\\.[a-zA-Z0-9]+\\)\\)\\(?:|\\([^!\n]*\\)\\)?!"
+                              #'go-jira-markup--jira-image)
+    go-jira-markup--jira-unescape
+    (replace-regexp-in-string "\\^\\([^^ \t\n]+\\)\\^"
+                              (lambda (m)
+                                (go-jira-markup--placeholder "SUP" (format "^{%s}" (match-string 1 m)))))
+    (replace-regexp-in-string "~\\([^~ \t\n]+\\)~"
+                              (lambda (m)
+                                (go-jira-markup--placeholder "SUB" (format "_{%s}" (match-string 1 m)))))
+    (replace-regexp-in-string "\\?\\?\\([^? \t\n]\\(?:[^?\n]*[^? \t\n]\\)?\\)\\?\\?"
+                              (lambda (m)
+                                (go-jira-markup--placeholder "CITE" (format "/«%s»/" (match-string 1 m)))))))
 
 (defun go-jira-markup--jira-post-process-org (text)
   "Post-process Org TEXT after Pandoc jira→org conversion.
 Restores placeholders to their Org equivalents."
+  ;; A bare + or | at a line start would make an Org list or table; guard it
+  ;; with a zero-width space, as pandoc guards a #.
+  (setq text (replace-regexp-in-string "^\\([ \t]*\\)\\(GOJIRA0ESCB0\\)" "\\1\u200b\\2" text t))
+
   ;; Restore placeholders - they survived pandoc as literal text
   (setq text (go-jira-markup--restore-placeholders text))
 
@@ -266,14 +289,17 @@ Restores placeholders to their Org equivalents."
   ;;
   ;; First handle images with recorded width info:
   (when go-jira-markup--image-widths
-    (dolist (pair go-jira-markup--image-widths)
+    (dolist (pair (seq-uniq go-jira-markup--image-widths
+                            (lambda (a b) (equal (car a) (car b)))))
       (let* ((path (car pair))
              (width (cdr pair))
-             ;; Match both [[file:path]] and [[path]]
-             (link-pattern (format "\\[\\[\\(?:file:\\)?%s\\]\\]"
+             ;; Match both [[file:path]] and [[path]].  An attribute line
+             ;; applies to a whole paragraph, so only an image alone on its
+             ;; line keeps its width; one inside text or a list item drops it.
+             (link-pattern (format "^\\[\\[\\(?:file:\\)?%s\\]\\]$"
                                    (regexp-quote path)))
              (replacement (format "#+ATTR_ORG: :width %s\n[[file:%s]]" width path)))
-        (setq text (replace-regexp-in-string link-pattern replacement text t)))))
+        (setq text (replace-regexp-in-string link-pattern replacement text t t)))))
   ;; Then normalize any remaining absolute-path image links without width:
   ;; [[/some/path/image.png]] → [[file:/some/path/image.png]]
   (setq text (replace-regexp-in-string
@@ -289,6 +315,46 @@ Restores placeholders to their Org equivalents."
 
 ;;; Org → Jira: pre/post-processing
 
+(defconst go-jira-markup--org-block-rx
+  "^[ \t]*#\\+begin_\\(src\\|example\\)\\(?:.\\|\n\\)*?\n[ \t]*#\\+end_\\1[^\n]*"
+  "Regexp of Org src and example blocks.")
+
+(defun go-jira-markup--org-image (match)
+  "Return a placeholder for the Org file link MATCH, restored as Jira markup.
+An image goes back to its bare file name, an attribute line's width to its
+width attribute.  Another file becomes the link pandoc 3.6 writes, since
+pandoc 3.14 reads a link to a PDF as an image."
+  (let* ((width (match-string 1 match))
+         (path (match-string 2 match))
+         (filename (file-name-nondirectory path)))
+    (go-jira-markup--placeholder
+     "IMG"
+     (cond ((not (string-match-p "\\.\\(png\\|jpe?g\\|gif\\|bmp\\|svg\\|webp\\|ico\\)\\'" filename))
+            (format "[file:%s|%s]" path (if (file-name-absolute-p path) (concat "file://" path) path)))
+           (width (format "!%s|width=%s!" filename width))
+           (t (format "!%s!" filename))))))
+
+(defun go-jira-markup--org-protect-inline (text)
+  "Return Org TEXT, free of blocks, with pandoc-lossy inline markup protected.
+Images, the citations and colors that Jira to Org conversion writes,
+superscripts and subscripts become placeholders restored as Jira markup."
+  (thread-last
+    text
+    (replace-regexp-in-string (concat "\\(?:^#\\+ATTR_ORG:[[:space:]]+:width[[:space:]]+\\([0-9]+\\)\n\\)?"
+                                      "\\[\\[file:\\([^]]+\\)\\]\\]")
+                              #'go-jira-markup--org-image)
+    (replace-regexp-in-string "/«\\([^»]+?\\)»/"
+                              (lambda (m)
+                                (go-jira-markup--placeholder "CITE" (format "??%s??" (match-string 1 m)))))
+    (replace-regexp-in-string "{color:[^}]+}\\(?:.\\|\n\\)*?{color}"
+                              (lambda (m) (go-jira-markup--placeholder "COLOR" m)))
+    (replace-regexp-in-string "\\^{\\([^}]+\\)}"
+                              (lambda (m)
+                                (go-jira-markup--placeholder "SUP" (format "^%s^" (match-string 1 m)))))
+    (replace-regexp-in-string "_{\\([^}]+\\)}"
+                              (lambda (m)
+                                (go-jira-markup--placeholder "SUB" (format "~%s~" (match-string 1 m)))))))
+
 (defun go-jira-markup--org-pre-process (text)
   "Pre-process Org TEXT before Pandoc org→jira conversion.
 Protects elements that Pandoc's Org→Jira writer handles incorrectly:
@@ -298,68 +364,25 @@ Protects elements that Pandoc's Org→Jira writer handles incorrectly:
 - Image links with cache paths → placeholder (to restore as !filename|attrs!)"
   (setq go-jira-markup--placeholders nil)
 
-  ;; Handle image links: strip #+ATTR_ORG width lines, rewrite cached image
-  ;; paths back to bare filenames with original Jira attributes.
-  ;; #+ATTR_ORG: :width 535
-  ;; [[file:/cache/path/id/image.png]]
-  ;; →  placeholder (restored as !image.png|width=535!)
-  ;;
-  ;; Also handles images without #+ATTR_ORG:
-  ;; [[file:/cache/path/id/image.png]]  →  !image.png!
-  (let ((image-rx (concat "\\(?:^#\\+ATTR_ORG:[[:space:]]+:width[[:space:]]+\\([0-9]+\\)\n\\)?"
-                          "\\[\\[file:\\([^]]+\\)\\]\\]")))
-    (setq text (replace-regexp-in-string
-                image-rx
-                (lambda (match)
-                  (let* ((width (match-string 1 match))
-                         (path (match-string 2 match))
-                         (filename (file-name-nondirectory path))
-                         ;; Only treat as image if extension looks like an image
-                         (image-ext-p (string-match-p
-                                       "\\.\\(png\\|jpe?g\\|gif\\|bmp\\|svg\\|webp\\|ico\\)\\'"
-                                       filename)))
-                    (if image-ext-p
-                        (let ((jira-img (if width
-                                           (format "!%s|width=%s!" filename width)
-                                         (format "!%s!" filename))))
-                          (go-jira-markup--placeholder "IMG" jira-img))
-                      ;; Not an image — leave as-is
-                      match)))
-                text)))
+  ;; Images, citations, colors, superscripts and subscripts, outside blocks
+  (setq text (go-jira-markup--outside go-jira-markup--org-block-rx
+                                      #'go-jira-markup--org-protect-inline text))
 
-  ;; Protect citation markers: /«text»/ → placeholder
-  ;; These were inserted during jira→org as the org representation of ??text??
-  (setq text (replace-regexp-in-string
-              "/«\\([^»]+?\\)»/"
-              (lambda (match)
-                (let ((content (match-string 1 match)))
-                  (go-jira-markup--placeholder "CITE" (format "??%s??" content))))
-              text))
-
-  ;; Protect {color} blocks that survived as literal text
-  (setq text (replace-regexp-in-string
-              "{color:\\([^}]+\\)}\\(\\(?:.\\|\n\\)*?\\){color}"
-              (lambda (match)
-                (go-jira-markup--placeholder "COLOR" match))
-              text))
-
-  ;; Protect superscript: ^{text} → placeholder that pandoc won't mangle
-  ;; Must handle both at-start-of-word and after-character positions
-  (setq text (replace-regexp-in-string
-              "\\^{\\([^}]+\\)}"
-              (lambda (match)
-                (let ((content (match-string 1 match)))
-                  (go-jira-markup--placeholder "SUP" (format "^%s^" content))))
-              text))
-
-  ;; Protect subscript: _{text} → placeholder
-  ;; Be careful not to match org underline _text_ — only _{text} with braces
-  (setq text (replace-regexp-in-string
-              "_{\\([^}]+\\)}"
-              (lambda (match)
-                (let ((content (match-string 1 match)))
-                  (go-jira-markup--placeholder "SUB" (format "~%s~" content))))
-              text))
+  ;; Protect backslashes and dollar signs: pandoc reads \word in Org as an
+  ;; entity or a LaTeX command, dropping the ones it does not know (C:\temp
+  ;; becomes C:), and $x$ as math.  A trailing \\ is pandoc's line break.
+  (setq text (mapconcat
+              (lambda (line)
+                (if (string-match-p "^[[:space:]]*#\\+" line)
+                    line
+                  (let ((break (string-match "\\\\\\\\[[:space:]]*\\'" line)))
+                    (concat (replace-regexp-in-string
+                             "[\\$]"
+                             (lambda (c) (go-jira-markup--placeholder "LITERAL" c))
+                             (substring line 0 break) t t)
+                            (if break (substring line break) "")))))
+              (split-string text "\n")
+              "\n"))
 
   ;; CRITICAL FIX: Protect underscores in words (variable names, file paths, etc.)
   ;; Pandoc treats _text_ as subscript/emphasis, which breaks my_variable → my{~}variable{~}
@@ -402,28 +425,46 @@ Protects elements that Pandoc's Org→Jira writer handles incorrectly:
   ;; Restore all placeholders
   (setq text (go-jira-markup--restore-placeholders text))
 
+  ;; Pandoc's Org writer guards a #, * or | that starts an Org line, in a
+  ;; quote or a table cell too, with a zero-width space Jira does not need.
+  (setq text (replace-regexp-in-string "\u200b\\(\\\\?[#*|]\\)" "\\1" text t))
+  (setq text (replace-regexp-in-string "^\u200b" "" text t t))
+
   ;; Strip {anchor:...} markers pandoc adds to headings
   (setq text (replace-regexp-in-string "{anchor:[^}]*}" "" text))
-
-  ;; Fix unnecessary paren escaping: \( → (
-  (setq text (replace-regexp-in-string "\\\\(" "(" text))
 
   ;; Fix NOLANG marker: {code:NOLANG} → {code}
   (setq text (replace-regexp-in-string "{code:NOLANG}" "{code}" text t t))
 
-  ;; Fix older pandoc (< 3.6) converting #+begin_example → {code:example}
-  ;; instead of {noformat}.  Normalize to {noformat}.
+  ;; Pandoc ends a code block with a blank line: "code\n\n{code}" → "code\n{code}"
+  (setq text (go-jira-markup--trim-code-ends text))
+
+  ;; Pandoc 3.6 writes #+begin_example as {code:example}, 3.14 as {noformat}.
+  ;; Normalize to {noformat}.
   (setq text (replace-regexp-in-string
               "{code:example}\\(\\(?:.\\|\n\\)*?\\){code}"
               "{noformat}\\1{noformat}"
               text))
 
-  ;; Fix trailing blank line before {code} and {noformat}
-  ;; Pandoc adds an extra newline: "code\n\n{code}" → "code\n{code}"
-  (setq text (replace-regexp-in-string "\n\n{code}" "\n{code}" text t t))
-  (setq text (replace-regexp-in-string "\n\n{noformat}" "\n{noformat}" text t t))
+  ;; Unescape \( outside code, except where Jira reads an icon, as in (x).
+  (setq text (go-jira-markup--outside
+              go-jira-markup--jira-code-rx
+              (lambda (s)
+                (replace-regexp-in-string
+                 "\\\\(\\(?:\\(?:[yni/x!+?*-]\\|on\\|off\\|\\*[rgby]\\))\\)?"
+                 (lambda (m) (if (< 2 (length m)) m "("))
+                 s t t))
+              text))
 
   text)
+
+(defun go-jira-markup--trim-code-ends (text)
+  "Return TEXT without the blank line pandoc puts before each closing {code}.
+A blank line before an opening tag stays: it keeps the block out of a list."
+  (replace-regexp-in-string
+   "{code\\(?::[^}]*\\)?}\\(?:.\\|\n\\)*?{code}"
+   (lambda (block) (replace-regexp-in-string "\n\n{code}\\'" "\n{code}" block t t))
+   text t t))
 
 ;;; Heading level adjustment
 
@@ -475,8 +516,14 @@ Returns the converted text as a string."
   (when (and org-text (not (string-empty-p org-text)))
     (let* (;; Pre-process: protect pandoc-lossy org elements
            (text (go-jira-markup--org-pre-process org-text))
-           ;; Run pandoc org → jira
-           (text (go-jira-markup--pandoc-convert text "org" "jira"))
+           ;; Run pandoc org → jira.  Pandoc reads Org as Org exports it:
+           ;; headings below level 3 as paragraphs (Jira has six levels), x^2
+           ;; as a superscript, and code without its common indentation.
+           (text (go-jira-markup--pandoc-convert
+                  (concat "#+OPTIONS: H:6 ^:{}\n"
+                          (replace-regexp-in-string
+                           "^\\([ \t]*#\\+begin_\\(?:src[ \t]+[^ \t\n]+\\|example\\)\\)" "\\1 -i" text))
+                  "org" "jira"))
            ;; Post-process: restore placeholders, strip anchors, fix escaping
            (text (go-jira-markup--jira-post-process text))
            ;; Trim

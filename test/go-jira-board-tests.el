@@ -17,6 +17,7 @@
 ;;; Code:
 
 (require 'buttercup)
+(require 'go-jira-test-specs)
 
 ;; Mock only the minimal dependencies needed
 (unless (featurep 'consult)
@@ -65,6 +66,8 @@
                                   s))
                                h)
                       h))))
+      (dolist (column columns)
+        (expect column :to-conform-to :jira/board-column))
       (expect (go-jira--parse-board-columns columns)
               :to-equal '(("To Do" "1" "10000")
                           ("Done" "10001"))))))
@@ -75,9 +78,12 @@
                    (puthash 'key "SAC-123" h)
                    (let ((fields (make-hash-table :test 'equal)))
                      (puthash 'summary "Test issue" fields)
-                     (let ((status (make-hash-table :test 'equal)))
+                     (let ((status (make-hash-table :test 'equal))
+                           (category (make-hash-table :test 'equal)))
+                       (puthash 'key "indeterminate" category)
                        (puthash 'id "10000" status)
                        (puthash 'name "In Progress" status)
+                       (puthash 'statusCategory category status)
                        (puthash 'status status fields))
                      (let ((assignee (make-hash-table :test 'equal)))
                        (puthash 'displayName "John Doe" assignee)
@@ -91,6 +97,7 @@
                      (puthash 'labels '("backend" "api") fields)
                      (puthash 'fields fields h))
                    h)))
+      (expect issue :to-conform-to :jira/listed-issue)
       (let ((result (go-jira--parse-issue issue)))
         (expect (plist-get result :key) :to-equal "SAC-123")
         (expect (plist-get result :summary) :to-equal "Test issue")
@@ -404,6 +411,32 @@
     (with-temp-buffer
       (expect (go-jira-board-refresh)
               :to-throw 'user-error))))
+
+(describe "Editing a ticket in a board"
+  (it "sends only the title when only the title changed"
+    ;; A board shows the description without a Description heading, so the
+    ;; edit reads it as empty, and sending it would clear the ticket's.
+    (let* ((sent nil)
+           (encode (symbol-function 'json-encode))
+           (buf (go-jira--build-board-buffer
+                 '(:id 1 :name "Edit" :columns (("Open" "1")))
+                 (list '(:key "SAC-1" :summary "Old title" :status-id "1" :status-name "Open")))))
+      (unwind-protect
+          (cl-letf (((symbol-function 'json-encode) (lambda (obj) (setq sent obj) (funcall encode obj)))
+                    ((symbol-function 'call-process) (lambda (&rest _) 0))
+                    ((symbol-function 'go-jira--download-attachments-async) #'ignore))
+            (go-jira--insert-issue-content "SAC-1" '(:description "Keep *this* description.")
+                                           nil nil buf)
+            (with-current-buffer buf
+              (goto-char (point-min))
+              (re-search-forward "^\\*\\* SAC-1: ")
+              (go-jira-edit)
+              (let ((inhibit-read-only t))
+                (re-search-forward "Old title")
+                (replace-match "New title"))
+              (go-jira-edit-submit))
+            (expect sent :to-equal '(:fields (:summary "New title"))))
+        (kill-buffer buf)))))
 
 (provide 'go-jira-board-tests)
 ;;; go-jira-board-tests.el ends here

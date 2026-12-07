@@ -8,6 +8,21 @@ and this project adheres to [[https://semver.org/spec/v2.0.0.html][Semantic Vers
 
 * [[Unreleased]]
 
+** Fixed
+- A title edit on a board no longer clears the ticket's description. A board shows the description without a Description heading, so the edit read it as empty and sent that. An edit now sends only the fields that changed
+- Saving a description or a comment keeps what the Org view showed: headings h4 to h6, backslashes as in =C:\temp\new= or =\d+=, dollar signs as in =$name$=, a bare =x^2= or =a_b=, the indentation of code, a block after a list, and a noformat block that holds only a blank line. =C++=, =~/path= and =cat x | grep y= no longer gain a backslash with every save
+- Code blocks keep their code, in the view and when saved: markup inside them is left alone, escaped parens included, and a color tag inside one no longer pairs with one after it, which could empty the whole view
+- A literal =(x)= stays text instead of turning into a Jira icon after a save, a =#=, =*= or =|= that starts a line no longer gains an invisible zero-width space, and pandoc's warnings no longer end up in the text sent to Jira
+- An image inside a list item or a sentence no longer sends an =#+ATTR_ORG= line to Jira. It drops its width, since an Org attribute line applies to a whole paragraph. An image shown twice gets one attribute line
+- With pandoc 3.14, a link to a PDF goes to Jira as a link, not as an image
+- Comments show replies to replies and replies to comments missing from the list, instead of dropping them
+- An edit reads the title of an issue whose summary ends in a word between colons, such as =:tada:=, which Org takes for a tag, and the key and title of an issue whose project key has a digit
+
+** Technical
+- Property tests with test-check and payload specs with spec.el: generated Jira and Org documents through both conversions, generated issues through the board renderer, and fdefs of the JSON readers. =make deps= installs both packages with =package-vc-install=
+- =go-jira--thread-comments= moved to =go-jira-comment.el=
+- A failed =make test= prints buttercup's report without the whole suite's backtrace
+
 * [[0.6.0]] - 2026-10-19
 
 ** Changed

@@ -28,6 +28,8 @@
 
 (require 'org)
 (require 'json)
+(require 'seq)
+(require 'subr-x)
 
 (declare-function go-jira--find-exe "go-jira")
 
@@ -59,6 +61,28 @@ stray bracket in the heading."
     (condition-case nil
         (format-time-string "%Y-%m-%d %a %H:%M" (date-to-time created))
       (error created))))
+
+(defun go-jira--thread-comments (comments parent-map)
+  "Return COMMENTS, oldest first, in display order as (COMMENT . IS-REPLY) pairs.
+PARENT-MAP maps a comment id to its parent's.  Top-level comments come newest
+first, each followed by its replies and theirs, oldest first.  A reply to a
+comment missing from COMMENTS is top-level."
+  (let* ((ids (mapcar (lambda (c) (format "%s" (gethash 'id c))) comments))
+         ;; The root of a comment: its last ancestor in COMMENTS
+         (roots (mapcar (lambda (id)
+                          (named-let up ((id id) (seen (list id)))
+                            (let ((parent (gethash id parent-map)))
+                              (if (and parent (member parent ids) (not (member parent seen)))
+                                  (up parent (cons parent seen))
+                                id))))
+                        ids))
+         (entries (seq-mapn #'list comments ids roots)))
+    (seq-mapcat (pcase-lambda (`(,top ,top-id ,_))
+                  (cons (cons top nil)
+                        (seq-keep (pcase-lambda (`(,c ,id ,root))
+                                    (and (equal root top-id) (not (equal id top-id)) (cons c t)))
+                                  entries)))
+                (reverse (seq-filter (pcase-lambda (`(,_ ,id ,root)) (equal id root)) entries)))))
 
 (defun go-jira-comment--blank-p (value)
   "Return non-nil when VALUE is nil or an empty string."
