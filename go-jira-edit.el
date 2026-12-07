@@ -104,32 +104,33 @@ CONTEXT is a plist with ticket bounds.  If nil, uses current context."
 
 (defun go-jira-edit--extract-description (&optional context)
   "Extract the description content as Org-mode text.
+The view keeps it under a Description heading, a board between the
+ticket's drawer and its first sub-heading.
 CONTEXT is a plist with ticket bounds.  If nil, uses current context."
   (let* ((ctx (or context (go-jira-edit--get-ticket-context)))
-         (start (plist-get ctx :start))
          (end (plist-get ctx :end))
-         (level (plist-get ctx :level))
-         (desc-level (+ level 1)))  ; Description is one level below ticket
+         (desc-level (1+ (plist-get ctx :level))))
     (save-excursion
       (save-restriction
         (widen)
-        (goto-char (go-jira-edit--ticket-heading-start start))
-        ;; Find Description heading within ticket bounds
-        (if (re-search-forward
-             (format "^\\*\\{%d\\} Description[ \t]*$" desc-level)
-             end t)
-            (progn
-              (goto-char (line-beginning-position))
-              (let* ((element (org-element-at-point))
-                     (contents-begin (org-element-property :contents-begin element))
-                     (contents-end (org-element-property :contents-end element)))
-                (if (and contents-begin contents-end)
-                    (go-jira-markup-shift-headings
-                     (string-trim (buffer-substring contents-begin contents-end))
-                     (- desc-level))
-                  "")))
-          ;; No description found - return empty string
-          "")))))
+        (goto-char (go-jira-edit--ticket-heading-start (plist-get ctx :start)))
+        (go-jira-markup-shift-headings
+         (string-trim
+          (if (re-search-forward
+               (format "^\\*\\{%d\\} Description[ \t]*$" desc-level) end t)
+              (let ((element (progn (goto-char (line-beginning-position))
+                                    (org-element-at-point))))
+                (if-let* ((begin (org-element-property :contents-begin element))
+                          (contents-end (org-element-property :contents-end element)))
+                    (buffer-substring begin contents-end)
+                  ""))
+            (org-end-of-meta-data)
+            (buffer-substring (point)
+                              (if (re-search-forward
+                                   (format "^\\*\\{1,%d\\} " desc-level) end t)
+                                  (match-beginning 0)
+                                end))))
+         (- desc-level))))))
 
 (defun go-jira-edit--create-overlay (context)
   "Start an edit session for the ticket specified by CONTEXT.
@@ -603,8 +604,8 @@ later edit amends it rather than posting a copy."
                          request-count
                          (+ (if (or title-changed desc-changed) 1 0)
                             (if comments-changed (length comments) 0))))
-              ;; Only the changed fields: a board shows its descriptions without
-              ;; a Description heading, so an unchanged one reads as empty.
+              ;; Only the changed fields: a description sent back unchanged still
+              ;; goes through pandoc, which can rewrite its markup.
               (let ((fields-json (json-encode
                                   (list :fields (append (when title-changed (list :summary title-text))
                                                         (when desc-changed (list :description desc-jira)))))))

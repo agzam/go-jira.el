@@ -414,8 +414,7 @@
 
 (describe "Editing a ticket in a board"
   (it "sends only the title when only the title changed"
-    ;; A board shows the description without a Description heading, so the
-    ;; edit reads it as empty, and sending it would clear the ticket's.
+    ;; A description sent back unchanged would still go through pandoc.
     (let* ((sent nil)
            (encode (symbol-function 'json-encode))
            (buf (go-jira--build-board-buffer
@@ -436,6 +435,35 @@
                 (replace-match "New title"))
               (go-jira-edit-submit))
             (expect sent :to-equal '(:fields (:summary "New title"))))
+        (kill-buffer buf))))
+
+  (it "sends an edited description, converted, with its headings back at Jira's levels"
+    (let* ((sent nil)
+           (encode (symbol-function 'json-encode))
+           (buf (go-jira--build-board-buffer
+                 '(:id 1 :name "Edit" :columns (("Open" "1")))
+                 (list '(:key "SAC-1" :summary "Title" :status-id "1" :status-name "Open")))))
+      (unwind-protect
+          (cl-letf (((symbol-function 'json-encode) (lambda (obj) (setq sent obj) (funcall encode obj)))
+                    ((symbol-function 'call-process) (lambda (&rest _) 0))
+                    ((symbol-function 'go-jira--download-attachments-async) #'ignore))
+            (go-jira--insert-issue-content
+             "SAC-1" '(:description "Some *bold* text.\n\nh1. Steps\n\nRun it.")
+             "SAC-2: A subtask" nil buf)
+            (with-current-buffer buf
+              (goto-char (point-min))
+              (re-search-forward "^:END:\n")
+              ;; No Description heading; the description's own headings sit
+              ;; below the sections, so Subtasks is where it ends.
+              (expect (buffer-substring-no-properties (point) (point-max))
+                      :to-equal "\nSome *bold* text.\n\n**** Steps\nRun it.\n*** Subtasks\nSAC-2: A subtask\n\n")
+              (re-search-backward "^\\*\\* SAC-1: ")
+              (go-jira-edit)
+              (let ((inhibit-read-only t))
+                (re-search-forward "Run it")
+                (replace-match "Run it twice"))
+              (go-jira-edit-submit))
+            (expect sent :to-equal '(:fields (:description "Some *bold* text.\n\nh1. Steps\nRun it twice."))))
         (kill-buffer buf)))))
 
 (provide 'go-jira-board-tests)

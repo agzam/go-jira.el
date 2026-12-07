@@ -500,12 +500,13 @@ SUBTASKS and LINKED-ITEMS are optional strings.  DETAILS is a plist with
             ;; Bind attachment map for image path rewriting during markup conversion
             (let ((go-jira-markup--attachment-map attachment-map))
 
-              ;; Insert description
+              ;; No Description heading: the edit reads the description up to the
+              ;; first section heading, so its own headings go one level deeper.
               (when description
                 (insert "\n")
                 (let ((converted (go-jira-markup-to-org description)))
                   (when converted
-                    (insert (go-jira--adjust-heading-levels converted current-level)))
+                    (insert (go-jira--adjust-heading-levels converted description-level)))
                   (insert "\n")))
 
               ;; Insert subtasks

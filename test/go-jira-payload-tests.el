@@ -19,6 +19,7 @@
 (require 'spec-test)
 (require 'test-check)
 (require 'go-jira-test-specs)
+(require 'go-jira-test-gen)
 (require 'go-jira-board)
 (require 'go-jira-status)
 (require 'go-jira-assign)
@@ -105,7 +106,23 @@
           (expect (org-entry-get nil "ISSUE_KEY") :to-equal (map-elt issue 'key))
           (expect (org-entry-get nil "ASSIGNEE")
                   :to-equal (or (map-nested-elt fields '(assignee displayName)) "Unassigned"))
-          (expect (org-entry-get nil "ISSUETYPE") :to-equal (map-nested-elt fields '(issuetype name))))))))
+          (expect (org-entry-get nil "ISSUETYPE") :to-equal (map-nested-elt fields '(issuetype name)))))))
+
+  (it "shows a description that an edit reads back as it was converted"
+    (tc/checking "board description" 25 [jira go-jira-test-gen-jira]
+      (let ((buf (go-jira--build-board-buffer
+                  '(:id 1 :name "Description" :columns (("Open" "1")))
+                  (list '(:key "SAC-1" :summary "Title" :status-id "1" :status-name "Open")))))
+        (unwind-protect
+            (cl-letf (((symbol-function 'go-jira--download-attachments-async) #'ignore))
+              ;; A section after the description, where the edit has to stop.
+              (go-jira--insert-issue-content "SAC-1" (list :description jira) "SAC-2: A subtask" nil buf)
+              (with-current-buffer buf
+                (goto-char (point-min))
+                (re-search-forward "^\\*\\* SAC-1: ")
+                (expect (go-jira-edit--extract-description (go-jira-edit--get-ticket-context))
+                        :to-equal (string-trim (or (go-jira-markup-to-org jira) "")))))
+          (kill-buffer buf))))))
 
 (describe "Comment threading"
   (it "shows every comment once, and each reply after its parent"

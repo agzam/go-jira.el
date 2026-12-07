@@ -62,7 +62,6 @@ Second comment body.
 :PRIORITY: High
 :END:
 
-*** Description
 This is the description.
 
 *** Comments
@@ -74,16 +73,14 @@ First comment.
 :ASSIGNEE: Jane Smith
 :END:
 
-*** Description
 Another description.
 
 * Done
 
 ** SAC-789: Done Issue
-*** Description
 Done issue description.
 "
-  "Mock board mode buffer content.")
+  "Mock board mode buffer content, laid out as the board renders it.")
 
 ;;; Helper functions
 
@@ -198,7 +195,7 @@ Done issue description.
         (re-search-forward "^\\*\\* SAC-123")
         (let* ((ctx (go-jira-edit--get-ticket-context))
                (desc (go-jira-edit--extract-description ctx)))
-          (expect desc :to-match "This is the description"))
+          (expect desc :to-equal "This is the description."))
         (kill-buffer)))
     
     (it "extracts description from narrowed buffer"
@@ -207,22 +204,19 @@ Done issue description.
         (re-search-forward "^\\*\\* SAC-123")
         (org-narrow-to-subtree)
         (let ((desc (go-jira-edit--extract-description)))
-          (expect desc :to-match "This is the description"))
+          (expect desc :to-equal "This is the description."))
         (widen)
         (kill-buffer)))
     
-    (it "returns empty string when no description section"
+    (it "returns empty string for a ticket without a description"
       (with-current-buffer (go-jira-edit-test--setup-board-buffer)
         (goto-char (point-min))
         (re-search-forward "^\\*\\* SAC-456")
         (org-narrow-to-subtree)
-        ;; Delete description section
         (goto-char (point-min))
-        (when (re-search-forward "^\\*\\*\\* Description" nil t)
-          (let ((inhibit-read-only t))
-            (org-cut-subtree)))
-        (let ((desc (go-jira-edit--extract-description)))
-          (expect desc :to-equal ""))
+        (re-search-forward "^Another description\\.\n")
+        (replace-match "")
+        (expect (go-jira-edit--extract-description) :to-equal "")
         (widen)
         (kill-buffer)))))
 

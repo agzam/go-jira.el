@@ -10,6 +10,7 @@ and this project adheres to [[https://semver.org/spec/v2.0.0.html][Semantic Vers
 
 ** Fixed
 - A title edit on a board no longer clears the ticket's description. A board shows the description without a Description heading, so the edit read it as empty and sent that. An edit now sends only the fields that changed
+- A description edited on a board reaches Jira. The edit looked for a Description heading, which a board does not show, and dropped the change without a word. On a board, a heading inside a description sits one level below Subtasks, Linked work items and Comments, so the edit can tell where the description ends
 - Saving a description or a comment keeps what the Org view showed: headings h4 to h6, backslashes as in =C:\temp\new= or =\d+=, dollar signs as in =$name$=, a bare =x^2= or =a_b=, the indentation of code, a block after a list, and a noformat block that holds only a blank line. =C++=, =~/path= and =cat x | grep y= no longer gain a backslash with every save
 - Code blocks keep their code, in the view and when saved: markup inside them is left alone, escaped parens included, and a color tag inside one no longer pairs with one after it, which could empty the whole view
 - A literal =(x)= stays text instead of turning into a Jira icon after a save, a =#=, =*= or =|= that starts a line no longer gains an invisible zero-width space, and pandoc's warnings no longer end up in the text sent to Jira
