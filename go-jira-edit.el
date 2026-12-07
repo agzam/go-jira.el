@@ -99,7 +99,7 @@ CONTEXT is a plist with ticket bounds.  If nil, uses current context."
         ;; With its tags: Org reads a summary ending in :word: as one.
         (let ((heading (substring-no-properties (org-get-heading nil t t t))))
           ;; Strip the "KEY: " prefix to get just the title
-          (when (string-match "^[A-Z][A-Z0-9_]*-[0-9]+:?\\s-*\\(.+\\)" heading)
+          (when (string-match (concat "^" go-jira--key-regexp ":?\\s-*\\(.+\\)") heading)
             (match-string 1 heading)))))))
 
 (defun go-jira-edit--extract-description (&optional context)
@@ -261,8 +261,8 @@ If buffer is narrowed, uses narrowed bounds instead of absolute positions."
               (goto-char (line-beginning-position)))
             (let* ((element (org-element-at-point))
                    (heading (org-element-property :raw-value element))
-                   (key (when (and heading (string-match "\\([A-Z][A-Z0-9_]*-[0-9]+\\)" heading))
-                          (match-string 1 heading)))
+                   (key (when (and heading (string-match go-jira--key-regexp heading))
+                          (match-string 0 heading)))
                    (level (org-outline-level)))
               (list :key key
                     :start (point-min)
@@ -277,8 +277,8 @@ If buffer is narrowed, uses narrowed bounds instead of absolute positions."
         (when (= (org-outline-level) 2)
           (let* ((element (org-element-at-point))
                  (heading (org-element-property :raw-value element))
-                 (key (when (string-match "\\([A-Z][A-Z0-9_]*-[0-9]+\\)" heading)
-                        (match-string 1 heading)))
+                 (key (when (string-match go-jira--key-regexp heading)
+                        (match-string 0 heading)))
                  (start (org-element-property :begin element))
                  (end (org-element-property :end element)))
             (list :key key :start start :end end :level 2))))))

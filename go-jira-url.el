@@ -27,6 +27,17 @@
 (declare-function go-jira-ticket->url "go-jira")
 (declare-function go-jira-board-view--board-url "go-jira-board")
 
+(defconst go-jira--key-regexp "[A-Z][A-Z0-9_]+-[0-9]+"
+  "Regexp matching a Jira issue key, such as SAC-123 or X1_A-7.
+A project key is a capital letter and one or more capitals, digits or
+underscores: Jira allows no shorter key, so F-16 in prose is no ticket.")
+
+(defun go-jira--key-p (string)
+  "Return non-nil when STRING is a Jira issue key and nothing else."
+  ;; Keys are uppercase; folding case would make utf-8 one.
+  (let ((case-fold-search nil))
+    (string-match-p (concat "\\`" go-jira--key-regexp "\\'") string)))
+
 (defun go-jira--link-at-point ()
   "Return the Org link object point is on, or nil.
 A file link to a missing file does not count: Jira user mentions render
@@ -42,7 +53,7 @@ as such links, and Org could only report that the file does not exist."
 Unlike `go-jira--ticket-arg-or-ticket-at-point', never reads the kill
 ring: a key copied from elsewhere says nothing about what point is on."
   (when-let* ((symbol (thing-at-point 'symbol t))
-              ((string-match-p "\\`[A-Z]\\{2,10\\}-[0-9]+\\'" symbol)))
+              ((go-jira--key-p symbol)))
     symbol))
 
 (defun go-jira--url-at-point ()

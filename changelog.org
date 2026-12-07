@@ -8,7 +8,11 @@ and this project adheres to [[https://semver.org/spec/v2.0.0.html][Semantic Vers
 
 * [[Unreleased]]
 
+** Changed
+- An issue key at point, in Embark or on the kill ring counts only in uppercase, as Jira writes keys. A word such as =utf-8=, =python-3= or =x86-64= is no key, so resting point on it no longer starts a =jira view= for the popup. A lowercase =sac-123= is no key either
+
 ** Fixed
+- An issue key whose project key holds a digit or an underscore, such as =X1-7= or =AB_2-3=, counts as a key at point, in the popup and eldoc, in Embark, on the kill ring and in =go-jira-ticket->num+description=. A single letter before the dash, as in =F-16=, makes no key: a Jira project key has two characters or more
 - A title edit on a board no longer clears the ticket's description. A board shows the description without a Description heading, so the edit read it as empty and sent that. An edit now sends only the fields that changed
 - A description edited on a board reaches Jira. The edit looked for a Description heading, which a board does not show, and dropped the change without a word. On a board, a heading inside a description sits one level below Subtasks, Linked work items and Comments, so the edit can tell where the description ends
 - Saving a description or a comment keeps what the Org view showed: headings h4 to h6, backslashes as in =C:\temp\new= or =\d+=, dollar signs as in =$name$=, a bare =x^2= or =a_b=, the indentation of code, a block after a list, and a noformat block that holds only a blank line. =C++=, =~/path= and =cat x | grep y= no longer gain a backslash with every save
@@ -23,6 +27,7 @@ and this project adheres to [[https://semver.org/spec/v2.0.0.html][Semantic Vers
 - Property tests with test-check and payload specs with spec.el: generated Jira and Org documents through both conversions, generated issues through the board renderer, and fdefs of the JSON readers. =make deps= installs both packages with =package-vc-install=
 - =go-jira--thread-comments= moved to =go-jira-comment.el=
 - A failed =make test= prints buttercup's report without the whole suite's backtrace
+- One key rule, =go-jira--key-regexp= in =go-jira-url.el=, serves every lookup of an issue key; =go-jira-embark.el= requires =go-jira-url=
 
 * [[0.6.0]] - 2026-10-19
 

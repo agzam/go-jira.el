@@ -18,6 +18,7 @@
 
 (require 'embark)
 (require 'org-macs)
+(require 'go-jira-url)
 
 (declare-function go-jira-comment-add "go-jira-edit")
 (declare-function go-jira-ticket->url "go-jira")
@@ -25,8 +26,8 @@
 
 (defun go-jira-embark-target-ticket-at-point ()
   "Target jira ticket at point for embark."
-  (when-let* ((jira-ticket-pattern "\\b[A-Z]+-[0-9]+\\b")
-              (bounds (org-in-regexp jira-ticket-pattern 1))
+  (when-let* ((bounds (let ((case-fold-search nil))
+                        (org-in-regexp (concat "\\b" go-jira--key-regexp "\\b") 1)))
               (beg (car bounds))
               (end (cdr bounds)))
     `(jira-ticket ,(buffer-substring-no-properties beg end)

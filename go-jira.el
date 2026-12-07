@@ -78,16 +78,14 @@ Defaults to \"jira\" if EXE is not provided."
 If TICKET is provided, return it.
 Otherwise, check for a ticket at point.
 Falls back to last kill in `kill-ring' if it's a valid ticket."
-  (let* ((ticket-pattern "\\`[A-Z]\\{2,10\\}-[0-9]+\\'")
-         (satp (thing-at-point 'symbol t))
-         (ticket-at-point (when (and satp
-                                     (string-match-p ticket-pattern satp))
+  (let* ((satp (thing-at-point 'symbol t))
+         (ticket-at-point (when (and satp (go-jira--key-p satp))
                             satp))
          (kill-ring-ticket (when (and (not ticket)
                                       (not ticket-at-point)
                                       kill-ring)
                              (let ((last-kill (car kill-ring)))
-                               (when (string-match-p ticket-pattern last-kill)
+                               (when (go-jira--key-p last-kill)
                                  last-kill)))))
     (or ticket ticket-at-point kill-ring-ticket)))
 
@@ -283,12 +281,12 @@ link, otherwise a plain URL."
   "Convert the TICKET-ARG to number and description.
 e.g., XYZ-1234 becomes XYZ-1234 - This ticket does nothing"
   (interactive)
-  (let* ((ticket-regex "\\b[A-Z]+-[0-9]+\\b")
-         (ticket (go-jira--ticket-arg-or-ticket-at-point ticket-arg))
+  (let* ((ticket (go-jira--ticket-arg-or-ticket-at-point ticket-arg))
          (already-desc-p (unless ticket-arg
                            (save-excursion
                              (beginning-of-thing 'symbol)
-                             (looking-at-p (concat ticket-regex " - '.*'")))))
+                             (let ((case-fold-search nil))
+                               (looking-at-p (concat "\\b" go-jira--key-regexp "\\b - '.*'"))))))
          (sum+url (go-jira--summary+url ticket))
          (summary (plist-get sum+url :summary))
          (result (if (derived-mode-p 'org-mode)

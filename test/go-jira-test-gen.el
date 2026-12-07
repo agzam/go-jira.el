@@ -81,6 +81,13 @@ between them, as between items, so Org reads them as one list."
   (go-jira-test-gen--lines (gen/elements go-jira-test-gen--code-lines) 1 4)
   "Generator of the code in a code block.")
 
+(defconst go-jira-test-gen-project-key
+  (gen/fmap (lambda (p) (apply #'string (aref p 0) (append (aref p 1) nil)))
+            (gen/tuple (gen/elements (number-sequence ?A ?Z))
+                       (gen/vector (gen/elements (append (number-sequence ?A ?Z) (number-sequence ?0 ?9) '(?_)))
+                                   1 9)))
+  "Generator of a Jira project key: a capital, then capitals, digits or underscores.")
+
 (defconst go-jira-test-gen-text
   (gen/fmap (lambda (parts) (apply #'concat (append parts nil)))
             (gen/vector (gen/one-of

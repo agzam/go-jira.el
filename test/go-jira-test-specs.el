@@ -48,10 +48,13 @@ and lists."
                          "\\`[^ \t\n]+\\'"
                          (gen/elements '("5b10ac8d82e05b22cc7d4ef5" "557058:f58131cb-b67d-43c7" "a1"))))
 
+;; Jira's rule: a capital letter, then one or more capitals, digits or underscores.
 (s/def :jira/key (go-jira-test-specs--matching
-                  "\\`[A-Z][A-Z0-9]*-[0-9]+\\'"
+                  "\\`[A-Z][A-Z0-9_]+-[0-9]+\\'"
                   (gen/fmap (lambda (p) (format "%s-%d" (aref p 0) (aref p 1)))
-                            (gen/tuple (gen/elements '("SAC" "QA" "X1")) (gen/choose 1 99999)))))
+                            (gen/tuple (gen/one-of (list (gen/elements '("SAC" "QA" "X1" "AB_2"))
+                                                         go-jira-test-gen-project-key))
+                                       (gen/choose 1 99999)))))
 
 (s/def :jira/line
   (go-jira-test-specs--matching

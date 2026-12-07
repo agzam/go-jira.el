@@ -141,10 +141,9 @@ result is served from cache."
 
 (defun go-jira-eldoc--ticket-at-point ()
   "Return Jira ticket at point if present, nil otherwise."
-  (when-let* ((ticket-pattern "\\b[A-Z]\\{2,10\\}-[0-9]+\\b")
-              (thing (thing-at-point 'symbol t)))
-    (when (string-match-p (concat "\\`" ticket-pattern "\\'") thing)
-      thing)))
+  (when-let* ((thing (thing-at-point 'symbol t))
+              ((go-jira--key-p thing)))
+    thing))
 
 ;;; Posframe popup functions
 
