@@ -13,6 +13,7 @@ and this project adheres to [[https://semver.org/spec/v2.0.0.html][Semantic Vers
 
 ** Fixed
 - An issue key whose project key holds a digit or an underscore, such as =X1-7= or =AB_2-3=, counts as a key at point, in the popup and eldoc, in Embark, on the kill ring and in =go-jira-ticket->num+description=. A single letter before the dash, as in =F-16=, makes no key: a Jira project key has two characters or more
+- Expanding a board issue again after =go-jira-board-cache-duration= replaces its description, subtasks, links and comments instead of inserting them a second time below the first copy. While an edit session runs, expanding fetches nothing, so the fetch cannot replace the edits
 - The ticket view shows an issue whose description is an empty string. It used to stop after the Description heading and report "Failed to parse issue JSON"
 - A title edit on a board no longer clears the ticket's description. A board shows the description without a Description heading, so the edit read it as empty and sent that. An edit now sends only the fields that changed
 - A description edited on a board reaches Jira. The edit looked for a Description heading, which a board does not show, and dropped the change without a word. On a board, a heading inside a description sits one level below Subtasks, Linked work items and Comments, so the edit can tell where the description ends

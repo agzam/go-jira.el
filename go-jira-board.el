@@ -377,7 +377,9 @@ Returns an alist of (column-name . (issue-list))."
 STATE is the visibility state after cycling."
   (when (and (eq major-mode 'go-jira-board-view-mode)
              (eq state 'subtree)
-             (= (org-outline-level) 2))
+             (= (org-outline-level) 2)
+             ;; A fetch replaces the issue's text, edits included.
+             (not go-jira-edit--active-overlay))
     (when-let* ((props (org-entry-properties))
                 (key (cdr (assoc "ISSUE_KEY" props))))
       (let* ((last-fetch-time (gethash key go-jira--expanded-issues))
@@ -481,15 +483,12 @@ SUBTASKS and LINKED-ITEMS are optional strings.  DETAILS is a plist with
                (self-url (plist-get details :self-url))
                (base-url (when self-url
                            (when (string-match "\\(.*\\)/rest/" self-url)
-                             (format "%s/browse/%s" (match-string 1 self-url) issue-key)))))
-          (org-end-of-meta-data t)
-          (when (looking-at org-property-drawer-re)
-            (goto-char (match-end 0))
-            (forward-line 1))
-          ;; Remove "Loading..." placeholder if present
-          (when (looking-at "^Loading\\.\\.\\.\n")
-            (let ((inhibit-read-only t))
-              (delete-region (match-beginning 0) (match-end 0))))
+                             (format "%s/browse/%s" (match-string 1 self-url) issue-key))))
+               (end (save-excursion (org-end-of-subtree t t) (point))))
+          ;; A fetch replaces what an earlier one inserted, "Loading..." included.
+          (org-end-of-meta-data)
+          (let ((inhibit-read-only t))
+            (delete-region (point) end))
           (let ((inhibit-read-only t)
                 (description (plist-get details :description))
                 (comments (plist-get details :comments))

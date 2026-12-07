@@ -466,5 +466,37 @@
             (expect sent :to-equal '(:fields (:description "Some *bold* text.\n\nh1. Steps\nRun it twice."))))
         (kill-buffer buf)))))
 
+(describe "Expanding a board issue again"
+  :var (buf)
+  (before-each
+    (setq buf (go-jira--build-board-buffer
+               '(:id 1 :name "Again" :columns (("Open" "1")))
+               (list '(:key "SAC-1" :summary "First" :status-id "1" :status-name "Open")
+                     '(:key "SAC-2" :summary "Second" :status-id "1" :status-name "Open"))))
+    (spy-on 'go-jira--download-attachments-async))
+
+  (after-each
+    (kill-buffer buf))
+
+  (it "replaces what the earlier fetch inserted, and leaves the next issue alone"
+    (go-jira--insert-issue-content "SAC-1" '(:description "Old text.") "SAC-3: A subtask" nil buf)
+    (let ((old (with-current-buffer buf (buffer-string))))
+      (go-jira--insert-issue-content "SAC-1" '(:description "New text.") "SAC-3: A subtask" nil buf)
+      (expect (with-current-buffer buf (buffer-string))
+              :to-equal (string-replace "Old text." "New text." old))))
+
+  (it "fetches nothing while an edit session runs, since the fetch would replace the edits"
+    (spy-on 'go-jira--fetch-and-insert-issue-content-async)
+    (spy-on 'message)
+    (with-current-buffer buf
+      (goto-char (point-min))
+      (re-search-forward "^\\*\\* SAC-1: ")
+      (setq-local go-jira-edit--active-overlay (make-overlay 1 1))
+      (go-jira--on-cycle-expand-issue 'subtree)
+      (expect 'go-jira--fetch-and-insert-issue-content-async :not :to-have-been-called)
+      (setq-local go-jira-edit--active-overlay nil)
+      (go-jira--on-cycle-expand-issue 'subtree)
+      (expect 'go-jira--fetch-and-insert-issue-content-async :to-have-been-called))))
+
 (provide 'go-jira-board-tests)
 ;;; go-jira-board-tests.el ends here
