@@ -97,9 +97,14 @@ and lists."
              :labels (s/coll-of :jira/label :gen-max 3)
              :description (s/nilable stringp)
              :comment (s/schema (:comments (s/coll-of (s/select :jira/comment [:id :body :created]) :gen-max 4)))
-             :attachment (s/coll-of :jira/attachment :gen-max 3))))
+             :attachment (s/coll-of (s/select :jira/attachment [:id :filename :mimeType]) :gen-max 3))))
 
-(s/def :jira/issue (s/schema (:key :jira/key :self stringp :fields :jira/fields)))
+(s/def :jira/self (go-jira-test-specs--matching
+                   "\\`https://.+/rest/api/2/issue/[0-9]+\\'"
+                   (gen/fmap (lambda (id) (format "https://example.atlassian.net/rest/api/2/issue/%d" id))
+                             (gen/choose 1 999999))))
+
+(s/def :jira/issue (s/schema (:key :jira/key :self :jira/self :fields :jira/fields)))
 (s/def :jira/transition (s/schema (:id :jira/id :name :jira/line :to :jira/status)))
 (s/def :jira/column (s/schema (:name :jira/line :statuses (s/coll-of (s/select (:id :jira/id) [:id]) :gen-max 3))))
 
@@ -109,6 +114,9 @@ and lists."
   (s/select :jira/issue [:key :fields
                          (:fields [:summary :issuetype :status (:issuetype [:name])
                                    (:status [:id :name :statusCategory (:statusCategory [:key])])])]))
+
+(s/def :jira/viewed-issue "An issue as `jira view' gives it to the ticket view."
+  (s/select :jira/issue [:key :self :fields (:fields [:summary :comment (:comment [:comments])])]))
 
 (s/def :jira/hovered-issue "The issue fields the eldoc popup reads."
   (s/select :jira/issue [:fields (:fields [:summary (:status [:name])])]))

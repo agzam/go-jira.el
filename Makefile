@@ -18,8 +18,10 @@ TEST_CHECK_URL = https://github.com/agzam/test-check.el
 SPEC_URL       = https://github.com/agzam/spec.el
 
 # E2E files talk to a real Jira and mutate a ticket; they never run under `test'.
+# The other test files fake go-jira, so the tests of the real one run apart.
 E2E_FILES  := $(wildcard test/*e2e*.el)
-TEST_FILES := $(filter-out $(E2E_FILES), $(wildcard test/*.el))
+MAIN_TEST  := test/go-jira-tests.el
+TEST_FILES := $(filter-out $(E2E_FILES) $(MAIN_TEST), $(wildcard test/*.el))
 
 help:
 	@echo "Available commands:"
@@ -48,6 +50,10 @@ test:
 	$(BATCH) -L . -L test \
 	--eval "(setq backtrace-on-error-noninteractive nil)" \
 	$(foreach f,$(TEST_FILES),-l $(notdir $(f))) \
+	--funcall buttercup-run
+	$(BATCH) -L . -L test \
+	--eval "(setq backtrace-on-error-noninteractive nil)" \
+	-l $(notdir $(MAIN_TEST)) \
 	--funcall buttercup-run
 
 e2e: e2e-markup e2e-comments

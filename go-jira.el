@@ -453,10 +453,10 @@ becomes SAC-28812__add_new_metadata_tap-asana"
             (insert ":END:\n")
             ;; Bind attachment map for markup conversion (image path rewriting)
             (let ((go-jira-markup--attachment-map attachment-map))
-              (when description
+              ;; An empty description converts to nil, as a missing one does.
+              (when-let* ((converted (go-jira-markup-to-org description)))
                 (insert "** Description\n")
-                (insert (go-jira-markup-shift-headings
-                         (go-jira-markup-to-org description) 2))
+                (insert (go-jira-markup-shift-headings converted 2))
                 (insert "\n\n"))
               (unless (s-blank-p subtasks-out)
                 (insert "** Subtasks\n")
