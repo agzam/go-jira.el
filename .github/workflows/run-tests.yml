@@ -31,5 +31,8 @@ jobs:
       - name: Install Emacs dependencies
         run: make deps
 
+      - name: Check byte-compilation
+        run: make check-compile
+
       - name: Run tests
         run: make test

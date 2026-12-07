@@ -30,6 +30,7 @@ and this project adheres to [[https://semver.org/spec/v2.0.0.html][Semantic Vers
 - A failed =make test= prints buttercup's report without the whole suite's backtrace
 - One key rule, =go-jira--key-regexp= in =go-jira-url.el=, serves every lookup of an issue key; =go-jira-embark.el= requires =go-jira-url=
 - =make test= runs =test/go-jira-tests.el= in an Emacs of its own, since the other test files fake =go-jira=. There the real =go-jira.el= renders generated issues with =go-jira-view-ticket= and edits their titles, and its key lookups run on generated keys
+- =make check-compile= fails on any compiler warning and compiles every shipped file, =go-jira-edit.el= included; CI runs it on Emacs 29.4 and 31.1. The code no longer uses what Emacs 31 and Org 9.8 mark obsolete: =if-let= and =when-let= became =if-let*= and =when-let*=, and inline images show through =org-link-preview-region= where Org has it
 
 * [[0.6.0]] - 2026-10-19
 

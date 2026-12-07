@@ -605,7 +605,7 @@ in the background, and fills in real content when the response arrives."
                                      (cp-comments (gethash 'comments cp-parsed))
                                      (pmap (make-hash-table :test 'equal)))
                                 (dolist (c cp-comments)
-                                  (when-let ((pid (gethash 'parentId c))
+                                  (when-let* ((pid (gethash 'parentId c))
                                              (id (gethash 'id c)))
                                     (puthash (format "%s" id) (format "%s" pid) pmap)))
                                 pmap)
@@ -706,7 +706,7 @@ in the background, and fills in real content when the response arrives."
 
 (defun go-jira-board-view--board-url ()
   "Return the browsable URL for the current board."
-  (if-let ((board-data (buffer-local-value 'go-jira--board-data (current-buffer))))
+  (if-let* ((board-data (buffer-local-value 'go-jira--board-data (current-buffer))))
       (let ((board-id (plist-get board-data :id)))
         (format "%s/secure/RapidBoard.jspa?rapidView=%d"
                 (go-jira--base-url) board-id))
@@ -715,7 +715,7 @@ in the background, and fills in real content when the response arrives."
 (defun go-jira-board-refresh ()
   "Refresh the current board view."
   (interactive)
-  (if-let ((board-data (buffer-local-value 'go-jira--board-data (current-buffer))))
+  (if-let* ((board-data (buffer-local-value 'go-jira--board-data (current-buffer))))
       (progn
         (message "Refreshing board...")
         (go-jira-display-board board-data 'refresh))

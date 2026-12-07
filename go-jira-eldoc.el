@@ -24,6 +24,11 @@
 ;; byte-compilation (Evil is optional) does not warn about a free variable.
 (defvar evil-state)
 
+;; posframe is optional too, so it loads only when the popup can use it.
+(declare-function posframe-show "posframe")
+(declare-function posframe-hide "posframe")
+(declare-function posframe-poshandler-point-bottom-left-corner "posframe")
+
 (defvar go-jira-eldoc-cache (make-hash-table :test 'equal)
   "Cache for Jira ticket descriptions to avoid repeated API calls.")
 
@@ -118,7 +123,7 @@ summary is empty or the JSON cannot be parsed."
 CALLBACK receives two arguments: TICKET and an info plist with :summary,
 :status and :category keys.  Returns the process object, or nil when the
 result is served from cache."
-  (if-let ((cached (go-jira-eldoc--cache-get ticket)))
+  (if-let* ((cached (go-jira-eldoc--cache-get ticket)))
       (progn
         (funcall callback ticket cached)
         nil)
@@ -133,7 +138,7 @@ result is served from cache."
                   (lambda (process event)
                     (when (string-match-p "finished" event)
                       (with-current-buffer (process-buffer process)
-                        (when-let ((info (go-jira-eldoc--parse-info (buffer-string))))
+                        (when-let* ((info (go-jira-eldoc--parse-info (buffer-string))))
                           (go-jira-eldoc--cache-put ticket info)
                           (funcall callback ticket info))))
                     (kill-buffer (process-buffer process))))))
@@ -254,7 +259,7 @@ while typing."
 (defun go-jira-popup--update ()
   "Show or hide the Jira popup for the ticket at point.
 Runs from `post-command-hook' in `go-jira-popup-mode' buffers."
-  (if-let* ((_ (go-jira-popup--auto-active-p))
+  (if-let* (((go-jira-popup--auto-active-p))
             (ticket (go-jira-eldoc--ticket-at-point)))
       ;; Already showing this ticket: keep the popup as-is.
       (unless (equal ticket go-jira--last-ticket)
@@ -291,8 +296,8 @@ Calls CALLBACK with the ticket description when point is on a Jira ticket.
 Designed to work with `eldoc-documentation-functions'."
   (when-let* ((ticket (go-jira-eldoc--ticket-at-point))
               ;; Only fetch if in normal state (not while typing)
-              (_ (and (bound-and-true-p evil-mode)
-                      (eq evil-state 'normal))))
+              ((and (bound-and-true-p evil-mode)
+                    (eq evil-state 'normal))))
     ;; Fetch asynchronously to avoid blocking
     (go-jira-eldoc--fetch-description-async
      ticket

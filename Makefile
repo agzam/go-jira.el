@@ -64,19 +64,13 @@ e2e-markup:
 e2e-comments:
 	$(BATCH) -L . -l test/go-jira-comment-e2e-test.el
 
+# batch-byte-compile exits non-zero when a file fails, and every warning
+# fails it.  No .elc stays behind: `make test' would load a stale one.
 check-compile: deps
 	@echo "Checking byte-compilation..."
-	$(BATCH) --eval "(setq byte-compile-error-on-warn t)" \
-	--eval "(add-to-list 'load-path \".\")" \
-	--eval "(byte-compile-file \"go-jira-status.el\")" \
-	--eval "(byte-compile-file \"go-jira-assign.el\")" \
-	--eval "(byte-compile-file \"go-jira-comment.el\")" \
-	--eval "(byte-compile-file \"go-jira-url.el\")" \
-	--eval "(byte-compile-file \"go-jira.el\")" \
-	--eval "(byte-compile-file \"go-jira-board.el\")" \
-	--eval "(byte-compile-file \"go-jira-markup.el\")" \
-	--eval "(byte-compile-file \"go-jira-eldoc.el\")" \
-	--eval "(byte-compile-file \"go-jira-embark.el\")"
+	rm -f *.elc; $(BATCH) -L . --eval "(setq byte-compile-error-on-warn t)" \
+	-f batch-byte-compile $(wildcard go-jira*.el); \
+	status=$$?; rm -f *.elc; exit $$status
 
 clean:
 	rm -rf $(SANDBOX)

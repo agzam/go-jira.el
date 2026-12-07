@@ -69,7 +69,7 @@ displayed using Org-mode inline image display."
 (defun go-jira--find-exe (&optional exe)
   "Find and return executable EXE or throw an error.
 Defaults to \"jira\" if EXE is not provided."
-  (if-let ((ex (executable-find (or exe "jira"))))
+  (if-let* ((ex (executable-find (or exe "jira"))))
       ex
     (error "ERROR: Could not locate %s" (or exe "jira"))))
 
@@ -147,6 +147,13 @@ suitable for binding to `go-jira-markup--attachment-map'."
                     result)))))
       (nreverse result))))
 
+(defun go-jira--display-images ()
+  "Display the inline images of the current buffer."
+  ;; Org 9.8 made `org-display-inline-images' obsolete; Org 9.6 lacks its successor.
+  (if (fboundp 'org-link-preview-region)
+      (org-link-preview-region)
+    (with-no-warnings (org-display-inline-images))))
+
 (defun go-jira--download-attachments-async (buffer)
   "Download missing image attachments referenced in BUFFER.
 Scans for [[file:...]] links pointing to the attachment cache,
@@ -156,7 +163,7 @@ images immediately, then refreshes display after new downloads complete."
   (when (and go-jira-display-images (buffer-live-p buffer))
     ;; Always display any already-cached images right away
     (with-current-buffer buffer
-      (org-display-inline-images))
+      (go-jira--display-images))
     ;; Then check for missing images that need downloading
     (let (to-download)
       (with-current-buffer buffer
@@ -183,7 +190,7 @@ images immediately, then refreshes display after new downloads complete."
                     ;; All downloads done — refresh inline images
                     (when (buffer-live-p buffer)
                       (with-current-buffer buffer
-                        (org-display-inline-images)))))))
+                        (go-jira--display-images)))))))
           (dolist (item to-download)
             (let* ((att-id (plist-get item :id))
                    (path (plist-get item :path))
@@ -217,7 +224,7 @@ Returns a hash-table mapping comment-id (string) to parent-id (string)."
         (let* ((parsed (json-read-from-string output))
                (comments (gethash 'comments parsed)))
           (dolist (c comments)
-            (when-let ((parent-id (gethash 'parentId c))
+            (when-let* ((parent-id (gethash 'parentId c))
                        (id (gethash 'id c)))
               (puthash (format "%s" id) (format "%s" parent-id) parent-map))))
       (error nil))
@@ -334,7 +341,7 @@ becomes SAC-28812__add_new_metadata_tap-asana"
   (let ((pos (point)))
     (while (and (< pos limit)
                 (setq pos (next-single-property-change pos 'jira-heading nil limit)))
-      (when-let ((level (get-text-property pos 'jira-heading)))
+      (when-let* ((level (get-text-property pos 'jira-heading)))
         (let* ((end (next-single-property-change pos 'jira-heading nil limit))
                (face (intern (format "markdown-header-face-%d" level))))
           (put-text-property pos end 'face face)
@@ -372,7 +379,7 @@ becomes SAC-28812__add_new_metadata_tap-asana"
 (defun go-jira-view-mode-refresh ()
   "Refresh the current ticket view."
   (interactive)
-  (when-let ((ticket (buffer-local-value 'go-jira--ticket-number (current-buffer))))
+  (when-let* ((ticket (buffer-local-value 'go-jira--ticket-number (current-buffer))))
     (go-jira-view-ticket ticket)))
 
 ;;;###autoload
@@ -528,7 +535,7 @@ If QUERY is not provided, uses `go-jira-default-search-format-string'."
      :sort nil ; records must be of the exact order as the go-jira app output
      :state (lambda (action cand)
               (when (and cand (member action '(preview return)))
-                (when-let ((ticket (progn (string-match "^[^:]+" cand)
+                (when-let* ((ticket (progn (string-match "^[^:]+" cand)
                                           (match-string 0 cand))))
                   (go-jira-view-ticket ticket)))))))
 
