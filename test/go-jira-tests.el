@@ -179,6 +179,7 @@ Org reads :TODO: and :PRIORITY: as its special properties, not the drawer's."
             (expect (buffer-string) :to-match (regexp-quote "[[jira-user:accountid:b2][@Bob Roe]] ok"))
             (cl-letf (((symbol-function 'go-jira-comment-put)
                        (lambda (_key id body) (push (cons id body) sent) t))
+                      ((symbol-function 'go-jira--find-exe) (lambda (&optional _) "jira"))
                       ((symbol-function 'call-process) (lambda (&rest _) 0))
                       ((symbol-function 'message) #'ignore))
               (goto-char (point-min))
