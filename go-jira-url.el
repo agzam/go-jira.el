@@ -23,6 +23,7 @@
 (require 'org-element)
 (require 'thingatpt)
 (require 'go-jira-comment)
+(require 'go-jira-mention)
 
 (declare-function go-jira-ticket->url "go-jira")
 (declare-function go-jira-board-view--board-url "go-jira-board")
@@ -40,13 +41,22 @@ underscores: Jira allows no shorter key, so F-16 in prose is no ticket.")
 
 (defun go-jira--link-at-point ()
   "Return the Org link object point is on, or nil.
-A file link to a missing file does not count: Jira user mentions render
-as such links, and Org could only report that the file does not exist."
+A user mention does not count, as its raw link is no URL.  Nor does a file
+link to a missing file, such as an image still downloading."
   (let ((context (org-element-context)))
     (when (and (eq (org-element-type context) 'link)
-               (or (not (equal (org-element-property :type context) "file"))
-                   (file-exists-p (org-element-property :path context))))
+               (pcase (org-element-property :type context)
+                 ("jira-user" nil)
+                 ("file" (file-exists-p (org-element-property :path context)))
+                 (_ t)))
       context)))
+
+(defun go-jira--mention-at-point ()
+  "Return the target of the user mention point is on, or nil."
+  (let ((context (org-element-context)))
+    (when (and (eq (org-element-type context) 'link)
+               (equal (org-element-property :type context) "jira-user"))
+      (org-element-property :path context))))
 
 (defun go-jira--key-at-point ()
   "Return the Jira issue key point is on, or nil.
@@ -58,17 +68,19 @@ ring: a key copied from elsewhere says nothing about what point is on."
 
 (defun go-jira--url-at-point ()
   "Return the URL of what point is on in a ticket view or a board.
-The innermost wins: a link, then a ticket key, then the comment, the
-ticket and the board that point is in."
+The innermost wins: a link, then a user mention or a ticket key, then the
+comment, the ticket and the board that point is in."
   (unless (or (derived-mode-p 'go-jira-view-mode)
               (derived-mode-p 'go-jira-board-view-mode))
     (user-error "Not in a Jira buffer"))
   (if-let* ((link (go-jira--link-at-point)))
       (org-element-property :raw-link link)
-    (let ((key (go-jira--key-at-point))
+    (let ((mention (go-jira--mention-at-point))
+          (key (go-jira--key-at-point))
           (ticket (org-entry-get nil "ISSUE_KEY" t))
           (comment-id (org-entry-get nil go-jira-comment-id-property t)))
       (cond
+       (mention (go-jira-mention-url mention))
        (key (go-jira-ticket->url key))
        ((and ticket comment-id)
         (go-jira-comment--anchor-url (go-jira-ticket->url ticket) comment-id))
@@ -80,8 +92,8 @@ ticket and the board that point is in."
 (defun go-jira-open-at-point ()
   "Open what point is on in a ticket view or a board.
 A link opens the way Org opens links.  Anything else opens in the browser:
-the ticket key under point, or else the comment, the ticket or the board
-that point is in."
+the user's profile or the ticket under point, or else the comment, the
+ticket or the board that point is in."
   (interactive)
   (let ((url (go-jira--url-at-point)))
     (if (go-jira--link-at-point)

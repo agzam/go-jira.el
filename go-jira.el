@@ -36,6 +36,7 @@
 (require 'go-jira-edit)
 (require 'go-jira-status)
 (require 'go-jira-assign)
+(require 'go-jira-mention)
 (require 'go-jira-url)
 
 (defgroup go-jira nil
@@ -458,8 +459,9 @@ becomes SAC-28812__add_new_metadata_tap-asana"
             (insert ":SPRINT: " (or sprint-name "") "\n")
             (insert ":ISSUETYPE: " (or issuetype-name "") "\n")
             (insert ":END:\n")
-            ;; Bind attachment map for markup conversion (image path rewriting)
-            (let ((go-jira-markup--attachment-map attachment-map))
+            ;; Attachments rewrite image paths; names show mentioned users.
+            (let ((go-jira-markup--attachment-map attachment-map)
+                  (go-jira-markup--user-names (go-jira-mention-names parsed)))
               ;; An empty description converts to nil, as a missing one does.
               (when-let* ((converted (go-jira-markup-to-org description)))
                 (insert "** Description\n")
@@ -497,7 +499,7 @@ becomes SAC-28812__add_new_metadata_tap-asana"
                           (when author-id
                             (put-text-property heading-start (point) 'jira-comment-author author-id)))
                         ;; Only convert if body has markup
-                        (if (string-match-p "[{*_#+h-]\\|\\[\\[" body)
+                        (if (string-match-p "[{*_#+h-]\\|\\[\\[\\|\\[~" body)
                             (insert (go-jira-markup-shift-headings
                                      (go-jira-markup-to-org body) level))
                           (insert body))

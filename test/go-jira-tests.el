@@ -21,10 +21,11 @@
 (require 'go-jira-test-specs)
 (require 'go-jira)
 
-(defun go-jira-tests--view (issue parents)
+(defun go-jira-tests--view (issue parents &optional users)
   "Render ISSUE, read from JSON, with `go-jira-view-ticket'.
-PARENTS maps comment ids to parent ids, as the comment endpoint does.
-Returns the view's buffer and the messages the render wrote."
+PARENTS maps comment ids to parent ids, as the comment endpoint does, and
+USERS is the parsed answer of the user lookup.  Returns the view's buffer
+and the messages the render wrote."
   (let ((issue-json (json-encode issue))
         (comments-json (json-encode
                         (list :comments (vconcat (mapcar (lambda (p) (list :id (car p) :parentId (cdr p)))
@@ -36,6 +37,7 @@ Returns the view's buffer and the messages the render wrote."
                  (cond ((string-match-p "/comment'" cmd) comments-json)
                        ((string-match-p " view " cmd) issue-json)
                        (t ""))))
+              ((symbol-function 'go-jira-comment--request) (lambda (&rest _) users))
               ((symbol-function 'go-jira--download-attachments-async) #'ignore)
               ((symbol-function 'display-buffer) #'ignore)
               ((symbol-function 'select-window) #'ignore)
@@ -151,6 +153,42 @@ Org reads :TODO: and :PRIORITY: as its special properties, not the drawer's."
             (expect major-mode :to-be 'go-jira-view-mode)
             (expect (buffer-string) :not :to-match "^\\*\\* Description"))
         (kill-buffer (car result))))))
+
+(describe "Mentions in the ticket view"
+  (before-each
+    (clrhash go-jira-mention--names))
+
+  (it "show users by name, and an edited comment sends its mention back"
+    (let* ((issue (go-jira-test-specs-parse
+                   "{\"key\": \"SAC-1\", \"self\": \"https://x.atlassian.net/rest/api/2/issue/1\",
+                     \"fields\": {\"summary\": \"Fix it\",
+                       \"reporter\": {\"accountId\": \"712020:a1\", \"displayName\": \"Ann Lee\"},
+                       \"description\": \"Owner: [~accountid:712020:a1]\",
+                       \"comment\": {\"comments\": [
+                         {\"id\": \"10\", \"body\": \"[~accountid:b2] ok\",
+                          \"author\": {\"accountId\": \"712020:a1\", \"displayName\": \"Ann Lee\"}}]}}}"))
+           (users (go-jira-test-specs-parse
+                   "{\"values\": [{\"accountId\": \"b2\", \"displayName\": \"Bob Roe\"}]}"))
+           (buf (car (go-jira-tests--view issue nil users)))
+           (sent nil))
+      (unwind-protect
+          (with-current-buffer buf
+            (expect (buffer-string)
+                    :to-match (regexp-quote "Owner: [[jira-user:accountid:712020:a1][@Ann Lee]]"))
+            ;; A body with no other markup still goes through the conversion.
+            (expect (buffer-string) :to-match (regexp-quote "[[jira-user:accountid:b2][@Bob Roe]] ok"))
+            (cl-letf (((symbol-function 'go-jira-comment-put)
+                       (lambda (_key id body) (push (cons id body) sent) t))
+                      ((symbol-function 'call-process) (lambda (&rest _) 0))
+                      ((symbol-function 'message) #'ignore))
+              (goto-char (point-min))
+              (re-search-forward "@Bob Roe\\]\\] ok")
+              (go-jira-edit)
+              (let ((inhibit-read-only t))
+                (insert ", thanks"))
+              (go-jira-edit-submit))
+            (expect sent :to-equal '(("10" . "[~accountid:b2] ok, thanks"))))
+        (kill-buffer buf)))))
 
 (describe "go-jira.el's key lookups"
   (it "find a generated key at point and on the kill ring, and describe it once"

@@ -33,8 +33,14 @@
 ;;; Code:
 
 (require 'cl-lib)
+(require 'ol)
 (require 'seq)
 (require 'subr-x)
+
+(defvar go-jira-markup--user-names nil
+  "Hash table from the text after ~ in a Jira mention to a display name.
+Bound by the caller, as `go-jira-markup--attachment-map' is.  A mention of
+a user missing from it shows that text instead.")
 
 ;;; Image attachment support
 
@@ -252,12 +258,28 @@ Pandoc's Jira writer escapes them, but its reader keeps the backslash.
              (split-string text "\n")
              "\n"))
 
+(defun go-jira-markup--jira-mention (match)
+  "Return a placeholder for the Jira mention MATCH, restored as an Org link.
+The link shows the user's display name, or the text after ~ when the name
+is unknown, and keeps that text as its path for the way back."
+  (let ((target (match-string 1 match)))
+    (go-jira-markup--placeholder
+     "USER"
+     ;; save-match-data: replace-regexp-in-string needs the match data
+     (save-match-data
+       (org-link-make-string
+        (concat "jira-user:" target)
+        (concat "@" (or (and go-jira-markup--user-names
+                             (gethash target go-jira-markup--user-names))
+                        target)))))))
+
 (defun go-jira-markup--jira-protect-inline (text)
   "Return Jira TEXT, free of code, with pandoc-lossy inline markup protected.
-Superscript, subscript and citation hold no line break and start and end
-with a non-space."
+Mentions go first, since their ~ would pair as subscript.  Superscript,
+subscript and citation hold no line break and start and end with a non-space."
   (thread-last
     text
+    (replace-regexp-in-string "\\[~\\([^]|\n]+\\)\\]" #'go-jira-markup--jira-mention)
     (replace-regexp-in-string "!\\([^!\n|]+\\(?:\\.[a-zA-Z0-9]+\\)\\)\\(?:|\\([^!\n]*\\)\\)?!"
                               #'go-jira-markup--jira-image)
     go-jira-markup--jira-unescape
@@ -336,10 +358,14 @@ pandoc 3.14 reads a link to a PDF as an image."
 
 (defun go-jira-markup--org-protect-inline (text)
   "Return Org TEXT, free of blocks, with pandoc-lossy inline markup protected.
-Images, the citations and colors that Jira to Org conversion writes,
-superscripts and subscripts become placeholders restored as Jira markup."
+Mentions, images, the citations and colors that Jira to Org conversion
+writes, superscripts and subscripts become placeholders restored as Jira
+markup.  A mention goes back by its path alone; Jira shows the current name."
   (thread-last
     text
+    (replace-regexp-in-string "\\[\\[jira-user:\\([^]\n]+\\)\\]\\(?:\\[[^\n]*?\\]\\)?\\]"
+                              (lambda (m)
+                                (go-jira-markup--placeholder "USER" (format "[~%s]" (match-string 1 m)))))
     (replace-regexp-in-string (concat "\\(?:^#\\+ATTR_ORG:[[:space:]]+:width[[:space:]]+\\([0-9]+\\)\n\\)?"
                                       "\\[\\[file:\\([^]]+\\)\\]\\]")
                               #'go-jira-markup--org-image)

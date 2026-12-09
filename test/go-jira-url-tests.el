@@ -56,7 +56,8 @@ Nested comment body.
 :JIRA_COMMENT_ID: 457
 :JIRA_PARENT_ID: 456
 :END:
-[[file:~accountid:712020:39b527c2]] - Reply body.
+[[jira-user:accountid:712020:39b527c2][@Ag Ibragimov]] - Reply body.
+[[file:/nonexistent/go-jira/pic.png]] - An image still downloading.
 ***** New comment
 :PROPERTIES:
 :JIRA_PARENT_ID: 456
@@ -170,10 +171,15 @@ Comment body.
         (expect (go-jira-url-tests--url-at "Reply body")
                 :to-equal (go-jira-url-tests--comment "SAC-123" "457"))))
 
-    (it "reads a user mention as plain text"
-      ;; A Jira mention renders as a file link to a file that does not exist.
+    (it "gives a user mention the user's profile"
+      (spy-on 'go-jira-mention-url :and-call-fake (lambda (target) (concat "https://jira.test/u/" target)))
       (go-jira-url-tests--with-buffer go-jira-url-tests--board 'go-jira-board-view-mode
-        (expect (go-jira-url-tests--url-at "\\[\\[file:~accountid")
+        (expect (go-jira-url-tests--url-at "@Ag Ibragimov")
+                :to-equal "https://jira.test/u/accountid:712020:39b527c2")))
+
+    (it "reads a link to a missing file as plain text"
+      (go-jira-url-tests--with-buffer go-jira-url-tests--board 'go-jira-board-view-mode
+        (expect (go-jira-url-tests--url-at "\\[\\[file:/nonexistent")
                 :to-equal (go-jira-url-tests--comment "SAC-123" "457"))))
 
     (it "gives a reply draft the thread it answers"
@@ -211,6 +217,10 @@ Comment body.
         (expect (go-jira-url-tests--url-at "^Comment body")
                 :to-equal (go-jira-url-tests--comment "SAC-123" "456")))))
 
+  (it "says so when a ticket view holds no ticket"
+    (go-jira-url-tests--with-buffer "Nothing here.\n" 'go-jira-view-mode
+      (expect (go-jira--url-at-point) :to-throw 'user-error)))
+
   (it "refuses a buffer that is not a ticket view or a board"
     (with-temp-buffer
       (insert "SAC-123\n")
@@ -239,6 +249,14 @@ Comment body.
       (expect 'org-open-at-point :to-have-been-called)
       (expect 'browse-url :not :to-have-been-called)))
 
+  (it "opens a mentioned user's profile in the browser"
+    (spy-on 'go-jira-mention-url :and-call-fake (lambda (target) (concat "https://jira.test/u/" target)))
+    (go-jira-url-tests--with-buffer go-jira-url-tests--board 'go-jira-board-view-mode
+      (re-search-forward "@Ag Ibragimov")
+      (go-jira-open-at-point)
+      (expect 'browse-url :to-have-been-called-with "https://jira.test/u/accountid:712020:39b527c2")
+      (expect 'org-open-at-point :not :to-have-been-called)))
+
   (it "opens a link to a file that exists the way Org does"
     (go-jira-url-tests--with-buffer
         (format "* SAC-123: T\n:PROPERTIES:\n:ISSUE_KEY: SAC-123\n:END:\n[[file:%s]]\n"
@@ -258,7 +276,15 @@ Comment body.
       (go-jira-url-tests--with-buffer go-jira-url-tests--view 'go-jira-view-mode
         (re-search-forward "^The description")
         (go-jira-copy-url-at-point)
-        (expect (car kill-ring) :to-equal (go-jira-url-tests--ticket "SAC-123"))))))
+        (expect (car kill-ring) :to-equal (go-jira-url-tests--ticket "SAC-123")))))
+
+  (it "copies a mentioned user's profile, not the raw link"
+    (spy-on 'go-jira-mention-url :and-call-fake (lambda (target) (concat "https://jira.test/u/" target)))
+    (let ((kill-ring nil))
+      (go-jira-url-tests--with-buffer go-jira-url-tests--board 'go-jira-board-view-mode
+        (re-search-forward "@Ag Ibragimov")
+        (go-jira-copy-url-at-point)
+        (expect (car kill-ring) :to-equal "https://jira.test/u/accountid:712020:39b527c2")))))
 
 (provide 'go-jira-url-tests)
 ;;; go-jira-url-tests.el ends here

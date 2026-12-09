@@ -111,7 +111,8 @@ between them, as between items, so Org reads them as one list."
                     "[%s|https://example.com/a_b]")))
          (list 1 (gen/fmap (lambda (w) (format "x^%s^" w)) (gen/elements go-jira-test-gen--words)))
          (list 1 (gen/fmap (lambda (w) (format "H~%s~O" w)) (gen/elements go-jira-test-gen--words)))
-         (list 1 (gen/elements '("[https://example.com/a_b]" "!pic.png!" "!pic.png|width=300!")))))
+         (list 1 (gen/elements '("[https://example.com/a_b]" "!pic.png!" "!pic.png|width=300!"
+                                 "[~accountid:712020:99c3b288-ab63]" "[~j_smith]")))))
   "Generator of a word or an inline construct of Jira markup.")
 
 (defconst go-jira-test-gen-jira-line (go-jira-test-gen--line go-jira-test-gen-jira-inline)
@@ -163,7 +164,8 @@ between them, as between items, so Org reads them as one list."
                   '("*%s*" "/%s/" "+%s+" "_%s_" "=%s=" "[[https://example.com/a_b][%s]]")))
          (list 1 (gen/fmap (lambda (w) (format "x^{%s}" w)) (gen/elements go-jira-test-gen--words)))
          (list 1 (gen/fmap (lambda (w) (format "H_{%s}O" w)) (gen/elements go-jira-test-gen--words)))
-         (list 1 (gen/elements '("[[https://example.com/a_b]]" "[[file:pic.png]]")))))
+         (list 1 (gen/elements '("[[https://example.com/a_b]]" "[[file:pic.png]]"
+                                 "[[jira-user:accountid:712020:99c3][@Collin Simon]]")))))
   "Generator of a word or an inline construct of Org.")
 
 (defconst go-jira-test-gen-org-line (go-jira-test-gen--line go-jira-test-gen-org-inline)

@@ -10,8 +10,11 @@ and this project adheres to [[https://semver.org/spec/v2.0.0.html][Semantic Vers
 
 ** Changed
 - An issue key at point, in Embark or on the kill ring counts only in uppercase, as Jira writes keys. A word such as =utf-8=, =python-3= or =x86-64= is no key, so resting point on it no longer starts a =jira view= for the popup. A lowercase =sac-123= is no key either
+- A user mention in the ticket view and on a board shows the user's name, such as =@Collin Simon=, instead of =file:~accountid:712020:99c3...=. Names of people in the issue cost nothing; one request per view asks Jira Cloud for the others, and Emacs keeps the names for the session. On Data Center a mention of someone outside the issue shows the user name. =C-c C-o= or a click on a mention opens the user's profile, and =C-c C-y= copies its URL
 
 ** Fixed
+- Saving a description or a comment keeps its mentions. A mention used to go back to Jira as a broken link to a file named after the account ID
+- A comment whose only markup is a mention shows the mention converted, not as raw markup
 - An issue key whose project key holds a digit or an underscore, such as =X1-7= or =AB_2-3=, counts as a key at point, in the popup and eldoc, in Embark, on the kill ring and in =go-jira-ticket->num+description=. A single letter before the dash, as in =F-16=, makes no key: a Jira project key has two characters or more
 - Expanding a board issue again after =go-jira-board-cache-duration= replaces its description, subtasks, links and comments instead of inserting them a second time below the first copy. While an edit session runs, expanding fetches nothing, so the fetch cannot replace the edits
 - The ticket view shows an issue whose description is an empty string. It used to stop after the Description heading and report "Failed to parse issue JSON"
@@ -32,6 +35,7 @@ and this project adheres to [[https://semver.org/spec/v2.0.0.html][Semantic Vers
 - One key rule, =go-jira--key-regexp= in =go-jira-url.el=, serves every lookup of an issue key; =go-jira-embark.el= requires =go-jira-url=
 - =make test= runs =test/go-jira-tests.el= in an Emacs of its own, since the other test files fake =go-jira=. There the real =go-jira.el= renders generated issues with =go-jira-view-ticket= and edits their titles, and its key lookups run on generated keys
 - =make check-compile= fails on any compiler warning and compiles every shipped file, =go-jira-edit.el= included; CI runs it on Emacs 29.4 and 31.1. The code no longer uses what Emacs 31 and Org 9.8 mark obsolete: =if-let= and =when-let= became =if-let*= and =when-let*=, and inline images show through =org-link-preview-region= where Org has it
+- New module =go-jira-mention.el=, which registers the =jira-user= Org link type. A package manager that links each file into its build directory, such as elpaca, needs a rebuild to pick it up
 
 * [[0.6.0]] - 2026-10-19
 

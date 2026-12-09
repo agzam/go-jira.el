@@ -464,6 +464,84 @@
                 (replace-match "Run it twice"))
               (go-jira-edit-submit))
             (expect sent :to-equal '(:fields (:description "Some *bold* text.\n\nh1. Steps\nRun it twice."))))
+        (kill-buffer buf))))
+
+  (it "shows a mentioned user by name, and an edited comment sends the mention back"
+    (let* ((sent nil)
+           (names (make-hash-table :test 'equal))
+           (comment (go-jira-test-specs-parse
+                     "{\"id\": \"10\", \"body\": \"[~accountid:b2] ok\", \"author\": {\"displayName\": \"Ann\"}}"))
+           (buf (go-jira--build-board-buffer
+                 '(:id 1 :name "Edit" :columns (("Open" "1")))
+                 (list '(:key "SAC-1" :summary "Title" :status-id "1" :status-name "Open")))))
+      (puthash "accountid:b2" "Bob Roe" names)
+      (unwind-protect
+          (cl-letf (((symbol-function 'go-jira-comment-put)
+                     (lambda (_key id body) (push (cons id body) sent) t))
+                    ((symbol-function 'call-process) (lambda (&rest _) 0))
+                    ((symbol-function 'go-jira--download-attachments-async) #'ignore))
+            (go-jira--insert-issue-content
+             "SAC-1" (list :comments (list comment) :parent-map (make-hash-table :test 'equal)
+                           :user-names names)
+             nil nil buf)
+            (with-current-buffer buf
+              (goto-char (point-min))
+              (re-search-forward "^\\*\\* SAC-1: ")
+              ;; In a board the edit session narrows to the ticket and moves point.
+              (go-jira-edit)
+              (re-search-forward (regexp-quote "[[jira-user:accountid:b2][@Bob Roe]] ok"))
+              (let ((inhibit-read-only t))
+                (insert ", thanks"))
+              (go-jira-edit-submit))
+            (expect sent :to-equal '(("10" . "[~accountid:b2] ok, thanks"))))
+        (kill-buffer buf)))))
+
+(describe "go-jira--fetch-issue-details"
+  (before-each
+    (clrhash go-jira-mention--names))
+
+  (it "gives the description, the comments and the names of the users the issue mentions"
+    (spy-on 'shell-command-to-string
+            :and-return-value "{\"key\": \"SAC-1\", \"fields\": {
+                                 \"description\": \"[~accountid:a1] and [~accountid:b2]\",
+                                 \"reporter\": {\"accountId\": \"a1\", \"displayName\": \"Ann\"},
+                                 \"comment\": {\"comments\": [{\"id\": \"10\", \"body\": \"ok\"}]}}}")
+    (spy-on 'go-jira-comment--request
+            :and-return-value (go-jira-test-specs-parse
+                               "{\"values\": [{\"accountId\": \"b2\", \"displayName\": \"Bob\"}]}"))
+    ;; Defined in go-jira.el, which this suite fakes.
+    (spy-on 'go-jira--parse-attachments)
+    (spy-on 'go-jira--fetch-comment-parent-ids :and-return-value (make-hash-table :test 'equal))
+    (let* ((details (go-jira--fetch-issue-details "SAC-1"))
+           (names (plist-get details :user-names)))
+      (expect 'shell-command-to-string :to-have-been-called-with "jira view SAC-1 --template json")
+      (expect (plist-get details :description) :to-equal "[~accountid:a1] and [~accountid:b2]")
+      (expect (mapcar (lambda (c) (gethash 'id c)) (plist-get details :comments)) :to-equal '("10"))
+      (expect (hash-table-p (plist-get details :parent-map)) :to-be t)
+      (expect 'go-jira--fetch-comment-parent-ids :to-have-been-called-with "SAC-1")
+      (expect (gethash "accountid:a1" names) :to-equal "Ann")
+      (expect (gethash "accountid:b2" names) :to-equal "Bob")))
+
+  (it "warns and gives nil when the answer is no JSON"
+    (spy-on 'shell-command-to-string :and-return-value "jira: not found")
+    ;; The real message returns its text, so a handler that drops its nil shows.
+    (spy-on 'message :and-call-through)
+    (expect (go-jira--fetch-issue-details "SAC-1") :to-be nil)
+    (expect 'message :to-have-been-called)))
+
+(describe "go-jira--insert-issue-content"
+  (it "inserts a comment without markup as it is, without pandoc"
+    ;; pandoc would collapse the two spaces.
+    (let ((buf (go-jira--build-board-buffer
+                '(:id 1 :name "Plain" :columns (("Open" "1")))
+                (list '(:key "SAC-1" :summary "Title" :status-id "1" :status-name "Open")))))
+      (unwind-protect
+          (cl-letf (((symbol-function 'go-jira--download-attachments-async) #'ignore))
+            (go-jira--insert-issue-content
+             "SAC-1" (list :comments (list (go-jira-test-specs-parse "{\"id\": \"10\", \"body\": \"ok  done\"}"))
+                           :parent-map (make-hash-table :test 'equal))
+             nil nil buf)
+            (expect (with-current-buffer buf (buffer-string)) :to-match "^ok  done$"))
         (kill-buffer buf)))))
 
 (describe "Expanding a board issue again"

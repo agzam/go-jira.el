@@ -630,6 +630,53 @@
              (jira-back (go-jira-markup-from-org org)))
         (expect jira-back :to-match "!image-20260128-204716.png|width=793!")))))
 
+(describe "User mentions"
+  :var (names)
+  (before-each
+    (setq names (make-hash-table :test 'equal))
+    (puthash "accountid:712020:99c3" "Collin Simon" names))
+
+  (it "shows a mention as a link that holds the account ID and shows the name"
+    (let ((go-jira-markup--user-names names))
+      (expect (go-jira-markup-to-org "Hi [~accountid:712020:99c3], see this.")
+              :to-equal "Hi [[jira-user:accountid:712020:99c3][@Collin Simon]], see this.")))
+
+  (it "shows the text after ~ when the name is unknown"
+    (expect (go-jira-markup-to-org "Ask [~accountid:712020:99c3] or [~jsmith]")
+            :to-equal (concat "Ask [[jira-user:accountid:712020:99c3][@accountid:712020:99c3]]"
+                              " or [[jira-user:jsmith][@jsmith]]")))
+
+  (it "keeps a name that ends in a bracket inside the link"
+    (puthash "accountid:x" "Ann [ops]" names)
+    (let* ((org (let ((go-jira-markup--user-names names)) (go-jira-markup-to-org "[~accountid:x] ok")))
+           (link (with-temp-buffer
+                   (org-mode)
+                   (insert org)
+                   (goto-char 3)
+                   (org-element-context))))
+      (expect (org-element-property :path link) :to-equal "accountid:x")
+      (expect (go-jira-markup-from-org org) :to-equal "[~accountid:x] ok")))
+
+  (it "does not read two mentions in a row as a subscript"
+    (expect (go-jira-markup-from-org (go-jira-markup-to-org "[~accountid:a1][~accountid:b2] adjacent"))
+            :to-equal "[~accountid:a1][~accountid:b2] adjacent"))
+
+  (it "leaves a mention in a code block as it is"
+    (expect (go-jira-markup-to-org "{code}\n[~accountid:712020:99c3]\n{code}")
+            :to-equal "#+begin_src NOLANG\n[~accountid:712020:99c3]\n#+end_src"))
+
+  (it "sends a mention link back as the mention, whatever it shows"
+    (expect (go-jira-markup-from-org
+             "*[[jira-user:accountid:712020:99c3][@Collin]]* and [[jira-user:jsmith]] here")
+            :to-equal "*[~accountid:712020:99c3]* and [~jsmith] here"))
+
+  (it "sends a mention back unchanged after a view"
+    ;; An edited comment goes back through this round trip.
+    (let ((jira "Thanks [~accountid:712020:99c3], cc [~jsmith].\n\n* [~accountid:712020:99c3] to check"))
+      (expect (go-jira-markup-from-org (let ((go-jira-markup--user-names names))
+                                         (go-jira-markup-to-org jira)))
+              :to-equal jira))))
+
 ;;; Properties over generated documents
 
 (defun go-jira-markup-tests--src-code (org)

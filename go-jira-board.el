@@ -17,6 +17,7 @@
 (require 'go-jira-assign)
 (require 'go-jira-comment)
 (require 'go-jira-markup)
+(require 'go-jira-mention)
 (require 'go-jira-edit)
 (require 'go-jira-url)
 
@@ -394,7 +395,8 @@ STATE is the visibility state after cycling."
 
 (defun go-jira--fetch-issue-details (issue-key)
   "Fetch detailed issue information for ISSUE-KEY as JSON.
-Returns a plist with :description, :comments, :parent-map, :attachment-map."
+Returns a plist with :description, :comments, :parent-map, :attachment-map
+and :user-names."
   (let* ((j (go-jira--find-exe))
          (cmd (format "%s view %s --template json" j issue-key))
          (output (shell-command-to-string cmd)))
@@ -413,7 +415,8 @@ Returns a plist with :description, :comments, :parent-map, :attachment-map."
           (list :description description
                 :comments comments
                 :parent-map parent-map
-                :attachment-map attachment-map))
+                :attachment-map attachment-map
+                :user-names (go-jira-mention-names parsed)))
       (error
        (message "Warning: Failed to fetch issue details: %s" (error-message-string err))
        nil))))
@@ -466,7 +469,8 @@ are left untouched.  Uses `org-element' to identify real headings."
 (defun go-jira--insert-issue-content (issue-key details subtasks linked-items buffer)
   "Insert fetched DETAILS for ISSUE-KEY into BUFFER at the issue heading.
 SUBTASKS and LINKED-ITEMS are optional strings.  DETAILS is a plist with
-:description, :comments, and :self-url."
+:description, :comments, :self-url, :parent-map, :attachment-map and
+:user-names."
   (when (and details (buffer-live-p buffer))
     (with-current-buffer buffer
       (save-excursion
@@ -496,8 +500,9 @@ SUBTASKS and LINKED-ITEMS are optional strings.  DETAILS is a plist with
                 (attachment-map (plist-get details :attachment-map))
                 (after-change-functions (remove 'org-fold-core--fix-folded-region after-change-functions)))
 
-            ;; Bind attachment map for image path rewriting during markup conversion
-            (let ((go-jira-markup--attachment-map attachment-map))
+            ;; Attachments rewrite image paths; names show mentioned users.
+            (let ((go-jira-markup--attachment-map attachment-map)
+                  (go-jira-markup--user-names (plist-get details :user-names)))
 
               ;; No Description heading: the edit reads the description up to the
               ;; first section heading, so its own headings go one level deeper.
@@ -539,7 +544,7 @@ SUBTASKS and LINKED-ITEMS are optional strings.  DETAILS is a plist with
                          (when is-reply
                            (gethash (format "%s" comment-id) parent-map))
                          base-url)
-                        (if (string-match-p "[{*_#+h-]\\|\\[\\[" body)
+                        (if (string-match-p "[{*_#+h-]\\|\\[\\[\\|\\[~" body)
                             (let ((converted (go-jira-markup-to-org body)))
                               (when converted
                                 (insert (go-jira--adjust-heading-levels converted level))))
@@ -624,7 +629,8 @@ in the background, and fills in real content when the response arrives."
                                               :comments comments
                                               :self-url self-url
                                               :parent-map parent-map
-                                              :attachment-map attachment-map))
+                                              :attachment-map attachment-map
+                                              :user-names (go-jira-mention-names parsed)))
                                     (error nil)))
                          (subtasks (let ((s (string-trim
                                             (ansi-color-apply
