@@ -8,6 +8,10 @@ and this project adheres to [[https://semver.org/spec/v2.0.0.html][Semantic Vers
 
 * [[Unreleased]]
 
+** Added
+- =go-jira-insert-mention=, on =C-c M-m= during an edit session, picks a user by name and inserts a mention at point. It offers the users assignable to the ticket and everyone seen in ticket buffers this session
+- During an edit session, an =@= that starts a word completes user names through =completion-at-point=, so corfu, company and =C-M-i= offer them. Choosing a name turns the =@= and the name into a mention. The first completion on a ticket fetches its assignable users in the background, and they join the list once they arrive. An =@= in an email address, a code block or a link starts no completion
+
 ** Changed
 - An issue key at point, in Embark or on the kill ring counts only in uppercase, as Jira writes keys. A word such as =utf-8=, =python-3= or =x86-64= is no key, so resting point on it no longer starts a =jira view= for the popup. A lowercase =sac-123= is no key either
 - A user mention in the ticket view and on a board shows the user's name, such as =@Collin Simon=, instead of =file:~accountid:712020:99c3...=. Names of people in the issue cost nothing; one request per view asks Jira Cloud for the others, and Emacs keeps the names for the session. On Data Center a mention of someone outside the issue shows the user name. =C-c C-o= or a click on a mention opens the user's profile, and =C-c C-y= copies its URL

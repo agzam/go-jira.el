@@ -258,20 +258,26 @@ Pandoc's Jira writer escapes them, but its reader keeps the backslash.
              (split-string text "\n")
              "\n"))
 
+(defun go-jira-markup-mention-link (target name)
+  "Return the Org link of a mention of the user TARGET names, showing @NAME.
+TARGET is the text after ~ in the Jira mention, which the link keeps as
+its path for the way back."
+  (org-link-make-string (concat "jira-user:" target) (concat "@" name)))
+
 (defun go-jira-markup--jira-mention (match)
   "Return a placeholder for the Jira mention MATCH, restored as an Org link.
 The link shows the user's display name, or the text after ~ when the name
-is unknown, and keeps that text as its path for the way back."
+is unknown."
   (let ((target (match-string 1 match)))
     (go-jira-markup--placeholder
      "USER"
      ;; save-match-data: replace-regexp-in-string needs the match data
      (save-match-data
-       (org-link-make-string
-        (concat "jira-user:" target)
-        (concat "@" (or (and go-jira-markup--user-names
-                             (gethash target go-jira-markup--user-names))
-                        target)))))))
+       (go-jira-markup-mention-link
+        target
+        (or (and go-jira-markup--user-names
+                 (gethash target go-jira-markup--user-names))
+            target))))))
 
 (defun go-jira-markup--jira-protect-inline (text)
   "Return Jira TEXT, free of code, with pandoc-lossy inline markup protected.

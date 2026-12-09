@@ -744,7 +744,26 @@ SAC-999
     (expect (lookup-key go-jira-edit-mode-map (kbd "C-c C-o"))
             :to-be 'go-jira-open-at-point)
     (expect (lookup-key go-jira-edit-mode-map (kbd "C-c C-y"))
-            :to-be 'go-jira-copy-url-at-point)))
+            :to-be 'go-jira-copy-url-at-point))
+
+  (it "puts the mention picker on C-c M-m"
+    (expect (lookup-key go-jira-edit-mode-map (kbd "C-c M-m"))
+            :to-be 'go-jira-insert-mention)))
+
+(describe "go-jira-edit-mode"
+  (it "completes user names after @ in its buffer while it is on"
+    (with-temp-buffer
+      (org-mode)
+      (go-jira-edit-mode 1)
+      (expect (local-variable-p 'completion-at-point-functions) :to-be t)
+      ;; First, so Org's own completion does not answer at an @ before it.
+      (expect (car completion-at-point-functions) :to-be #'go-jira-mention-completion-at-point)
+      (go-jira-edit-mode -1)
+      (expect (memq #'go-jira-mention-completion-at-point completion-at-point-functions)
+              :not :to-be-truthy))
+    (expect (memq #'go-jira-mention-completion-at-point
+                  (default-value 'completion-at-point-functions))
+            :not :to-be-truthy)))
 
 (provide 'go-jira-edit-tests)
 ;;; go-jira-edit-tests.el ends here

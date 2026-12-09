@@ -28,6 +28,7 @@
 
 (require 'go-jira-comment)
 (require 'go-jira-markup)
+(require 'go-jira-mention)
 (require 'go-jira-url)
 (require 'cl-lib)
 (require 'org)
@@ -68,6 +69,7 @@ indicator is now shown via `header-line-format'.")
     (define-key map (kbd "C-c C-r") #'go-jira-comment-reply)
     (define-key map (kbd "C-c C-o") #'go-jira-open-at-point)
     (define-key map (kbd "C-c C-y") #'go-jira-copy-url-at-point)
+    (define-key map (kbd "C-c M-m") #'go-jira-insert-mention)
     map)
   "Keymap active in description edit overlay region.
 Inherits from org-mode-map, overrides submit and abort.")
@@ -75,7 +77,10 @@ Inherits from org-mode-map, overrides submit and abort.")
 (define-minor-mode go-jira-edit-mode
   "Minor mode active in the description edit overlay."
   :lighter " JiraDesc"
-  :keymap go-jira-edit-mode-map)
+  :keymap go-jira-edit-mode-map
+  (if go-jira-edit-mode
+      (add-hook 'completion-at-point-functions #'go-jira-mention-completion-at-point nil t)
+    (remove-hook 'completion-at-point-functions #'go-jira-mention-completion-at-point t)))
 
 (defun go-jira-edit--ticket-heading-start (&optional start)
   "Find the actual ticket heading position.
