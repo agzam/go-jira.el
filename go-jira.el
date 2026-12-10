@@ -353,7 +353,6 @@ becomes SAC-28812__add_new_metadata_tap-asana"
   (let ((map (make-sparse-keymap)))
     (define-key map (kbd "C-c M-e") #'go-jira-edit)
     (define-key map (kbd "C-c M-c") #'go-jira-comment-add)
-    (define-key map (kbd "C-c C-r") #'go-jira-comment-reply)
     (define-key map (kbd "C-c C-y") #'go-jira-copy-url-at-point)
     (define-key map (kbd "C-c C-o") #'go-jira-open-at-point)
     (define-key map (kbd "C-c M-r") #'go-jira-view-mode-refresh)

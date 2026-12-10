@@ -85,8 +85,17 @@ and lists."
 (s/def :jira/person (s/nilable (s/select :jira/user [:displayName])))
 (s/def :jira/name-or-null (s/nilable (s/select :jira/named [:name])))
 
+(s/def :jira/comment-self
+  (go-jira-test-specs--matching
+   "\\`https://.+/rest/api/2/issue/[0-9]+/comment/[0-9]+\\'"
+   (gen/fmap (lambda (ids)
+               (apply #'format "https://example.atlassian.net/rest/api/2/issue/%d/comment/%d"
+                      (append ids nil)))
+             (gen/tuple (gen/choose 1 999999) (gen/choose 1 999999)))))
+
 (s/def :jira/comment
-  (s/schema (:id :jira/id :author :jira/person :body stringp :created :jira/timestamp :parentId :jira/id)))
+  (s/schema (:id :jira/id :self :jira/comment-self :author :jira/person :body stringp
+             :created :jira/timestamp :parentId :jira/id)))
 (s/def :jira/attachment
   (s/schema (:id :jira/id :filename :jira/line :mimeType (s/nilable '("image/png" "image/jpeg" "application/pdf")))))
 
@@ -117,6 +126,9 @@ and lists."
 
 (s/def :jira/viewed-issue "An issue as `jira view' gives it to the ticket view."
   (s/select :jira/issue [:key :self :fields (:fields [:summary :comment (:comment [:comments])])]))
+
+(s/def :jira/posted-comment "A comment as the comment endpoint answers a post."
+  (s/select :jira/comment [:id :self :author :body :created]))
 
 (s/def :jira/hovered-issue "The issue fields the eldoc popup reads."
   (s/select :jira/issue [:fields (:fields [:summary (:status [:name])])]))

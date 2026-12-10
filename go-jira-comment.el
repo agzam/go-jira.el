@@ -135,8 +135,8 @@ rendered before comments carried a drawer still edit in place."
 
 (defun go-jira-comment-parent-id-at (&optional pos)
   "Return the Jira ID of the parent comment recorded at POS, or nil.
-A heading carries this property only when a reply command wrote it, which
-is what distinguishes a reply from a heading inside a comment body."
+Only the renderer and a reply draft write this property, which is what
+distinguishes a reply from a heading inside a comment body."
   (save-excursion
     (when pos (goto-char pos))
     (let ((id (org-entry-get (point) go-jira-comment-parent-property)))
@@ -170,12 +170,15 @@ which is what marks it as unsent."
 
 (defun go-jira-comment-thread-root-id ()
   "Return the Jira ID of the comment thread point sits in, or nil.
-Point inside a reply resolves to the reply's parent: Jira threads are one
-level deep, so a reply to a reply joins the same thread."
+A heading inside a comment body leads up to its comment.  A reply resolves
+to its parent: Jira threads are one level deep, so a reply to a reply
+joins the same thread."
   (save-excursion
     (when (ignore-errors (org-back-to-heading t) t)
-      (or (go-jira-comment-parent-id-at)
-          (go-jira-comment-id-at)))))
+      (named-let up ()
+        (or (go-jira-comment-parent-id-at)
+            (go-jira-comment-id-at)
+            (and (org-up-heading-safe) (up)))))))
 
 (defun go-jira-comment-goto-id (id bound)
   "Move point to the heading whose comment ID is ID, searching up to BOUND.
@@ -226,7 +229,8 @@ also fire on a comment body that merely mentions an error."
 
 (defun go-jira-comment-post (key body &optional parent-id)
   "Add BODY as a comment on issue KEY, replying to PARENT-ID when given.
-Returns the Jira ID of the created comment."
+Returns the created comment as Jira reports it, ID, author and creation
+time included, or nil when the response is not a JSON object."
   (let* ((payload (json-encode
                    (if (go-jira-comment--blank-p parent-id)
                        (list :body body)
@@ -235,8 +239,7 @@ Returns the Jira ID of the created comment."
          (response (go-jira-comment--request
                     "POST" (format "rest/api/2/issue/%s/comment" key) payload)))
     (when (hash-table-p response)
-      (when-let* ((id (gethash 'id response)))
-        (format "%s" id)))))
+      response)))
 
 (defun go-jira-comment-put (key id body)
   "Replace the body of comment ID on issue KEY with BODY."
@@ -245,16 +248,32 @@ Returns the Jira ID of the created comment."
    (json-encode (list :body body)))
   t)
 
-(defun go-jira-comment-record-id (marker id)
-  "Write ID into the property drawer of the comment heading at MARKER.
-A comment posted during an edit session carries no ID in the buffer until
-it is recorded, and editing it again would post a second copy."
-  (when (and marker id (marker-buffer marker))
-    (with-current-buffer (marker-buffer marker)
+(defun go-jira-comment--browse-url (self key)
+  "Return the browse URL of issue KEY on the Jira at REST URL SELF, or nil."
+  ;; The last /rest/ starts the API path: a context path may hold one too.
+  (when (and (stringp self) key (string-match "\\`\\(.*\\)/rest/" self))
+    (format "%s/browse/%s" (match-string 1 self) key)))
+
+(defun go-jira-comment-record (marker key comment)
+  "Give the draft at MARKER the heading and drawer of COMMENT on issue KEY.
+COMMENT is what Jira reported for the posted draft, so a refresh renders
+the same heading and drawer.  The ID in the drawer makes a later edit
+amend the comment rather than post a copy.  The body stays as it is."
+  (when-let* ((buffer (and marker (marker-buffer marker)))
+              (id (and (hash-table-p comment) (gethash 'id comment))))
+    (with-current-buffer buffer
       (let ((inhibit-read-only t))
         (save-excursion
           (goto-char marker)
-          (org-entry-put (point) go-jira-comment-id-property (format "%s" id)))))))
+          (let ((level (org-current-level))
+                (parent-id (go-jira-comment-parent-id-at)))
+            (delete-region (point) (save-excursion (org-end-of-meta-data) (point)))
+            (go-jira-comment-insert-heading
+             level (when-let* ((author (gethash 'author comment))) (gethash 'displayName author))
+             (gethash 'created comment) id parent-id
+             (go-jira-comment--browse-url (gethash 'self comment) key))
+            (goto-char marker)
+            (org-cycle-hide-drawers 'children)))))))
 
 (provide 'go-jira-comment)
 ;;; go-jira-comment.el ends here

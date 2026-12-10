@@ -622,12 +622,29 @@ SAC-999
       (go-jira-edit--remove-overlay)
       (kill-buffer))))
 
-(describe "go-jira-comment-reply"
-  (it "records the parent comment in the draft's drawer"
+(defun go-jira-edit-test--add-messages ()
+  "Run `go-jira-comment-add' and return the messages it echoed."
+  (let ((messages nil))
+    (cl-letf (((symbol-function 'message)
+               (lambda (fmt &rest args) (push (apply #'format fmt args) messages))))
+      (go-jira-comment-add))
+    messages))
+
+(describe "go-jira-comment-add inside a comment"
+  (it "says the draft is a reply"
+    (with-current-buffer (go-jira-edit-test--setup-threaded-buffer)
+      (goto-char (point-min))
+      (re-search-forward "^bla-bla$")
+      (expect (go-jira-edit-test--add-messages)
+              :to-contain "Write the reply, then C-c C-c to submit")
+      (go-jira-edit--remove-overlay)
+      (kill-buffer)))
+
+  (it "drafts a reply that records the parent comment in its drawer"
     (with-current-buffer (go-jira-edit-test--setup-threaded-buffer)
       (goto-char (point-min))
       (re-search-forward "^\\*\\*\\* Ag Ibragimov")
-      (go-jira-comment-reply)
+      (go-jira-comment-add)
       (expect (go-jira-comment-parent-id-at) :to-equal "1211639")
       (expect (go-jira-edit-test--current-heading) :to-equal "**** New comment")
       (go-jira-edit--remove-overlay)
@@ -636,8 +653,8 @@ SAC-999
   (it "extracts as a reply once written"
     (with-current-buffer (go-jira-edit-test--setup-threaded-buffer)
       (goto-char (point-min))
-      (re-search-forward "^\\*\\*\\* Ag Ibragimov")
-      (go-jira-comment-reply)
+      (re-search-forward "^bla-bla$")
+      (go-jira-comment-add)
       (insert "my reply")
       (let ((draft (cl-find-if (lambda (c) (null (plist-get c :id)))
                                (go-jira-edit--extract-comments))))
@@ -646,22 +663,144 @@ SAC-999
       (go-jira-edit--remove-overlay)
       (kill-buffer)))
 
-  (it "joins the thread root when replying to a reply"
+  (it "drafts a reply from a heading inside the comment's body"
+    ;; That heading carries no ID of its own; a top-level comment here would
+    ;; leave the thread the user is reading.
+    (with-current-buffer (go-jira-edit-test--setup-threaded-buffer)
+      (goto-char (point-min))
+      (re-search-forward "^some body text$")
+      (go-jira-comment-add)
+      (expect (go-jira-comment-parent-id-at) :to-equal "1211639")
+      (expect (go-jira-edit-test--current-heading) :to-equal "**** New comment")
+      (go-jira-edit--remove-overlay)
+      (kill-buffer)))
+
+  (it "joins the thread root when point is in a reply"
     ;; Jira threads are one level deep, so a reply to a reply attaches to the
     ;; same parent rather than nesting deeper, where extraction would not see it.
     (with-current-buffer (go-jira-edit-test--setup-threaded-buffer)
       (goto-char (point-min))
-      (re-search-forward "^\\*\\*\\*\\* Someone Else")
-      (go-jira-comment-reply)
+      (re-search-forward "^reply text$")
+      (go-jira-comment-add)
       (expect (go-jira-comment-parent-id-at) :to-equal "1211639")
+      (expect (buffer-substring-no-properties (point) (point-max)) :to-equal "\n\n")
       (go-jira-edit--remove-overlay)
       (kill-buffer)))
 
-  (it "refuses when point is not in a comment"
-    (with-current-buffer (go-jira-edit-test--setup-view-buffer)
+  (it "drafts a reply on a board, one level below the board's comments"
+    (with-current-buffer (go-jira-edit-test--setup-board-buffer)
       (goto-char (point-min))
-      (re-search-forward "^\\*\\* Description")
-      (expect (go-jira-comment-reply) :to-throw 'user-error)
+      (re-search-forward "^First comment\\.$")
+      (go-jira-comment-add)
+      (expect (go-jira-comment-parent-id-at) :to-equal "456")
+      (expect (go-jira-edit-test--current-heading) :to-equal "***** New comment")
+      (go-jira-edit--remove-overlay)
+      (kill-buffer))))
+
+(describe "go-jira-comment-add outside a comment"
+  (it "says the draft is a comment"
+    (with-current-buffer (go-jira-edit-test--setup-threaded-buffer)
+      (expect (go-jira-edit-test--add-messages)
+              :to-contain "Write the comment, then C-c C-c to submit")
+      (go-jira-edit--remove-overlay)
+      (kill-buffer)))
+
+  (it "drafts a new comment from the Comments heading"
+    (with-current-buffer (go-jira-edit-test--setup-threaded-buffer)
+      (goto-char (point-min))
+      (re-search-forward "^\\*\\* Comments$")
+      (go-jira-comment-add)
+      (expect (go-jira-comment-parent-id-at) :to-be nil)
+      (expect (buffer-string) :to-match "\\*\\* Comments\n\\*\\*\\* New comment\n")
+      (go-jira-edit--remove-overlay)
+      (kill-buffer)))
+
+  (it "drafts a new comment from the description"
+    (with-current-buffer (go-jira-edit-test--setup-threaded-buffer)
+      (goto-char (point-min))
+      (re-search-forward "^desc$")
+      (go-jira-comment-add)
+      (expect (go-jira-comment-parent-id-at) :to-be nil)
+      (expect (go-jira-edit-test--current-heading) :to-equal "*** New comment")
+      (go-jira-edit--remove-overlay)
+      (kill-buffer)))
+
+  (it "drafts a new comment on a board from the ticket heading"
+    (with-current-buffer (go-jira-edit-test--setup-board-buffer)
+      (goto-char (point-min))
+      (re-search-forward "^\\*\\* SAC-123")
+      (go-jira-comment-add)
+      (expect (go-jira-comment-parent-id-at) :to-be nil)
+      (expect (buffer-string) :to-match "\\*\\*\\* Comments\n\\*\\*\\*\\* New comment\n")
+      (go-jira-edit--remove-overlay)
+      (kill-buffer))))
+
+(describe "go-jira-comment-reply"
+  (it "is gone, since go-jira-comment-add drafts replies too"
+    (expect (fboundp 'go-jira-comment-reply) :to-be nil)))
+
+(defun go-jira-edit-test--submit-posting (comment)
+  "Submit the edit session, with Jira answering a post with COMMENT.
+Returns the parent IDs the posts carried."
+  (let ((parents nil))
+    (cl-letf (((symbol-function 'go-jira-comment-post)
+               (lambda (_key _body &optional parent-id) (push parent-id parents) comment))
+              ((symbol-function 'message) #'ignore))
+      (go-jira-edit-submit))
+    parents))
+
+(defun go-jira-edit-test--posted (id)
+  "Return comment ID as Jira reports a post by Ag Ibragimov on SAC-123."
+  (let ((comment (make-hash-table :test 'eq))
+        (author (make-hash-table :test 'eq)))
+    (puthash 'displayName "Ag Ibragimov" author)
+    (puthash 'id id comment)
+    (puthash 'author author comment)
+    (puthash 'created "2026-12-10T00:22:25.646+0100" comment)
+    (puthash 'self (format "https://example.atlassian.net/rest/api/2/issue/10/comment/%s" id) comment)
+    comment))
+
+(describe "a submitted draft"
+  (it "takes the author, time and ID Jira reports in place of New comment"
+    (with-current-buffer (go-jira-edit-test--setup-view-buffer)
+      (go-jira-comment-add)
+      (insert "fresh words")
+      (go-jira-edit-test--submit-posting (go-jira-edit-test--posted "1359106"))
+      (expect (buffer-string) :not :to-match "New comment")
+      (goto-char (point-min))
+      (re-search-forward "^fresh words$")
+      (expect (go-jira-edit-test--current-heading)
+              :to-match (concat "\\`\\*\\*\\* Ag Ibragimov - \\[\\["
+                                (regexp-quote "https://example.atlassian.net/browse/SAC-123?focusedCommentId=1359106")))
+      (expect (go-jira-comment-id-at) :to-equal "1359106")
+      (expect go-jira-edit--active-overlay :to-be nil)
+      (kill-buffer)))
+
+  (it "keeps its parent when it is a reply"
+    (with-current-buffer (go-jira-edit-test--setup-threaded-buffer)
+      (goto-char (point-min))
+      (re-search-forward "^reply text$")
+      (go-jira-comment-add)
+      (insert "a reply")
+      (expect (go-jira-edit-test--submit-posting (go-jira-edit-test--posted "1359107"))
+              :to-equal '("1211639"))
+      (goto-char (point-min))
+      (re-search-forward "^a reply$")
+      (expect (go-jira-edit-test--current-heading) :to-match "\\`\\*\\*\\*\\* Ag Ibragimov - \\[\\[")
+      (expect (go-jira-comment-id-at) :to-equal "1359107")
+      (expect (go-jira-comment-parent-id-at) :to-equal "1211639")
+      (kill-buffer)))
+
+  (it "takes a reply right away, with no refresh in between"
+    (with-current-buffer (go-jira-edit-test--setup-view-buffer)
+      (go-jira-comment-add)
+      (insert "fresh words")
+      (go-jira-edit-test--submit-posting (go-jira-edit-test--posted "1359106"))
+      (goto-char (point-min))
+      (re-search-forward "^fresh words$")
+      (go-jira-comment-add)
+      (expect (go-jira-comment-parent-id-at) :to-equal "1359106")
+      (go-jira-edit--remove-overlay)
       (kill-buffer))))
 
 (describe "go-jira-edit dispatch"
@@ -748,7 +887,13 @@ SAC-999
 
   (it "puts the mention picker on C-c M-m"
     (expect (lookup-key go-jira-edit-mode-map (kbd "C-c M-m"))
-            :to-be 'go-jira-insert-mention)))
+            :to-be 'go-jira-insert-mention))
+
+  (it "drafts comments and replies on C-c M-c and leaves C-c C-r to Org"
+    (expect (lookup-key go-jira-edit-mode-map (kbd "C-c M-c")) :to-be 'go-jira-comment-add)
+    (let ((own (copy-keymap go-jira-edit-mode-map)))
+      (set-keymap-parent own nil)
+      (expect (lookup-key own (kbd "C-c C-r")) :to-be nil))))
 
 (describe "go-jira-edit-mode"
   (it "completes user names after @ in its buffer while it is on"

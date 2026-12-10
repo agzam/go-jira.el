@@ -150,6 +150,106 @@
               (expect (seq-position ids parent) :to-be-less-than
                       (seq-position ids (gethash 'id (car entry)))))))))))
 
+(describe "A posted draft"
+  (it "takes the heading and drawer the renderer writes for Jira's answer, and keeps its body"
+    (tc/checking "posted draft" 100
+                 [posted (go-jira-test-specs-gen :jira/posted-comment)
+                  key (s/gen :jira/key)
+                  parent (gen/one-of (list (gen/return nil) (s/gen :jira/id)))
+                  level (gen/choose 3 5)
+                  body (s/gen :jira/line)]
+      (with-temp-buffer
+        (org-mode)
+        (insert "* Above\n")
+        (go-jira-comment-insert-draft level parent)
+        (insert body)
+        (let ((draft (save-excursion (org-back-to-heading t) (point-marker)))
+              (id (gethash 'id posted))
+              ;; The generated REST URLs all name this host.
+              (base-url (format "https://example.atlassian.net/browse/%s" key)))
+          (go-jira-comment-record draft key posted)
+          (expect (buffer-substring-no-properties (point-min) draft) :to-equal "* Above\n")
+          (expect (buffer-substring-no-properties draft (point-max))
+                  :to-equal (concat (with-temp-buffer
+                                      (go-jira-comment-insert-heading
+                                       level (map-nested-elt posted '(author displayName))
+                                       (gethash 'created posted) id parent base-url)
+                                      (buffer-string))
+                                    body "\n\n"))
+          (goto-char draft)
+          (expect (buffer-substring-no-properties (point) (line-end-position))
+                  :to-match (regexp-quote (format "[[%s?focusedCommentId=%s&" base-url id)))
+          (expect (go-jira-comment-id-at) :to-equal id)
+          (expect (go-jira-comment-parent-id-at) :to-equal parent))))))
+
+(describe "The browse URL of a posted comment"
+  (it "is the issue's page on the Jira the comment's REST URL names, context path included"
+    (tc/checking "browse URL" 100
+                 [base (gen/fmap (lambda (parts)
+                                   (concat (aref parts 0)
+                                           (mapconcat (lambda (segment) (concat "/" segment)) (aref parts 1) "")))
+                                 (gen/tuple (gen/elements '("https://example.atlassian.net" "https://jira.example.com"
+                                                            "http://localhost:8080"))
+                                            (gen/vector (gen/elements '("jira" "rest" "restful" "rest-api" "browse"))
+                                                        0 3)))
+                  issue (gen/choose 1 999999)
+                  comment (gen/choose 1 999999)
+                  key (s/gen :jira/key)]
+      (expect (go-jira-comment--browse-url
+               (format "%s/rest/api/2/issue/%d/comment/%d" base issue comment) key)
+              :to-equal (format "%s/browse/%s" base key)))))
+
+(defun go-jira-payload-tests--thread-lines (comments)
+  "Return the lines of a ticket holding COMMENTS, each as (TEXT . THREAD-ROOT).
+A comment is [KIND DEPTHS REPLIES]: KIND is drawer, anchor or draft, DEPTHS
+the levels of headings in its body below its own, and REPLIES one such
+vector of depths per reply."
+  (append
+   (mapcar (lambda (line) (cons line nil))
+           '("* SAC-1: Title" "** Description" "desc" "*** A heading in the description" "text"
+             "** Comments"))
+   (seq-mapcat
+    (pcase-lambda (`(,i . [,kind ,depths ,replies]))
+      (let* ((id (number-to-string (+ 100 i)))
+             (root (unless (eq kind 'draft) id)))
+        (mapcar (lambda (line) (cons line root))
+                (append
+                 (pcase kind
+                   ('drawer (list "*** Ann - c" ":PROPERTIES:" (concat ":JIRA_COMMENT_ID: " id) ":END:"))
+                   ('anchor (list (format "*** Ann - [[https://x?focusedCommentId=%s][ts]]" id)))
+                   (_ (list "*** New comment")))
+                 '("comment body")
+                 (seq-mapcat (lambda (depth) (list (concat (make-string (+ 3 depth) ?*) " Body heading") "under it"))
+                             depths)
+                 (unless (eq kind 'draft)
+                   (seq-mapcat
+                    (pcase-lambda (`(,j . ,reply-depths))
+                      (append (list "**** Bo - r" ":PROPERTIES:" (format ":JIRA_COMMENT_ID: %s%d" id j)
+                                    (concat ":JIRA_PARENT_ID: " id) ":END:" "reply body")
+                              (seq-mapcat (lambda (depth)
+                                            (list (concat (make-string (+ 4 depth) ?*) " Reply heading") "under that"))
+                                          reply-depths)))
+                    (seq-map-indexed (lambda (reply j) (cons j reply)) replies)))))))
+    (seq-map-indexed (lambda (comment i) (cons i comment)) comments))))
+
+(describe "The thread point is in"
+  (it "is the comment of the line, from a body heading at any depth too, and nil outside comments"
+    (tc/checking "thread root" 100
+                 [comments (gen/vector (gen/tuple (gen/elements '(drawer anchor draft))
+                                                  (gen/vector (gen/choose 1 3) 0 3)
+                                                  (gen/vector (gen/vector (gen/choose 1 2) 0 2) 0 2))
+                                       1 3)]
+      (let ((lines (go-jira-payload-tests--thread-lines comments)))
+        (with-temp-buffer
+          (insert (mapconcat #'car lines "\n") "\n")
+          (org-mode)
+          (seq-do-indexed (lambda (entry n)
+                            (goto-char (point-min))
+                            (forward-line n)
+                            (expect (cons (car entry) (go-jira-comment-thread-root-id))
+                                    :to-equal entry))
+                          lines))))))
+
 (describe "Cases the payload properties found"
   (it "reads a title ending in a word between colons, which Org reads as a tag"
     (with-temp-buffer

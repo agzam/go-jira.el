@@ -66,7 +66,6 @@ indicator is now shown via `header-line-format'.")
     (define-key map (kbd "C-c C-c") #'go-jira-edit-submit)
     (define-key map (kbd "C-c C-k") #'go-jira-edit-abort)
     (define-key map (kbd "C-c M-c") #'go-jira-comment-add)
-    (define-key map (kbd "C-c C-r") #'go-jira-comment-reply)
     (define-key map (kbd "C-c C-o") #'go-jira-open-at-point)
     (define-key map (kbd "C-c C-y") #'go-jira-copy-url-at-point)
     (define-key map (kbd "C-c M-m") #'go-jira-insert-mention)
@@ -457,29 +456,20 @@ Newest first, matching the order the renderer uses."
 
 ;;;###autoload
 (defun go-jira-comment-add ()
-  "Draft a new comment on the current Jira issue.
-Creates the Comments section when the ticket has none, starts an edit
-session if one is not already running, and leaves point in the draft.
-Submit it with \\[go-jira-edit-submit]."
+  "Draft a reply to the comment at point, or a new comment on the issue.
+A reply goes to the end of the thread point is in, a new comment to the
+top of the Comments section, created when the ticket has none.  Starts an
+edit session; submit the draft with \\[go-jira-edit-submit]."
   (interactive)
   (go-jira-edit--ensure-jira-buffer)
-  (go-jira-edit--ensure-session)
-  (go-jira-edit--draft-comment (go-jira-edit--get-ticket-context))
-  (message "Write the comment, then C-c C-c to submit"))
-
-;;;###autoload
-(defun go-jira-comment-reply ()
-  "Draft a reply to the Jira comment at point.
-The parent is recorded in a property drawer, which is the only thing that
-separates a reply from a heading written inside a comment body."
-  (interactive)
-  (go-jira-edit--ensure-jira-buffer)
+  ;; Before the session starts: on a board it narrows the buffer and moves point.
   (let ((parent-id (go-jira-comment-thread-root-id)))
-    (unless parent-id
-      (user-error "No comment at point to reply to"))
     (go-jira-edit--ensure-session)
-    (go-jira-edit--draft-reply (go-jira-edit--get-ticket-context) parent-id)
-    (message "Write the reply, then C-c C-c to submit")))
+    (let ((context (go-jira-edit--get-ticket-context)))
+      (if parent-id
+          (go-jira-edit--draft-reply context parent-id)
+        (go-jira-edit--draft-comment context)))
+    (message "Write the %s, then C-c C-c to submit" (if parent-id "reply" "comment"))))
 
 ;;; Public API
 
@@ -514,14 +504,14 @@ differs, matched by ID rather than by position."
 
 (defun go-jira-edit--submit-comment (ticket-key comment)
   "Send COMMENT to Jira for TICKET-KEY.
-Records the ID Jira assigns to a new comment on its heading, so that a
-later edit amends it rather than posting a copy."
+A new comment's heading takes the author, time and ID that Jira reports,
+as a refresh would show it, so the buffer needs no refetch."
   (let ((body (go-jira-markup-from-org (plist-get comment :body)))
         (id (plist-get comment :id)))
     (if id
         (go-jira-comment-put ticket-key id body)
-      (go-jira-comment-record-id
-       (plist-get comment :marker)
+      (go-jira-comment-record
+       (plist-get comment :marker) ticket-key
        (go-jira-comment-post ticket-key body (plist-get comment :parent-id))))))
 
 (defun go-jira-edit-submit ()

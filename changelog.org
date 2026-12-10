@@ -13,8 +13,13 @@ and this project adheres to [[https://semver.org/spec/v2.0.0.html][Semantic Vers
 - During an edit session, an =@= that starts a word completes user names through =completion-at-point=, so corfu, company and =C-M-i= offer them. Choosing a name turns the =@= and the name into a mention. The first completion on a ticket fetches its assignable users in the background, and they join the list once they arrive. An =@= in an email address, a code block or a link starts no completion
 
 ** Changed
+- =C-c M-c= (=go-jira-comment-add=) drafts a reply when point is in a comment or a reply, a heading inside its body included, and a new comment anywhere else in the ticket. A reply joins the thread of the comment, as =go-jira-comment-reply= did
+- A comment or reply posted from Emacs shows its author and time, linked to the comment, as soon as Jira takes it. Its heading used to read =New comment= until the next refresh. A reply to it needs no refresh either
 - An issue key at point, in Embark or on the kill ring counts only in uppercase, as Jira writes keys. A word such as =utf-8=, =python-3= or =x86-64= is no key, so resting point on it no longer starts a =jira view= for the popup. A lowercase =sac-123= is no key either
 - A user mention in the ticket view and on a board shows the user's name, such as =@Collin Simon=, instead of =file:~accountid:712020:99c3...=. Names of people in the issue cost nothing; one request per view asks Jira Cloud for the others, and Emacs keeps the names for the session. On Data Center a mention of someone outside the issue shows the user name. =C-c C-o= or a click on a mention opens the user's profile, and =C-c C-y= copies its URL
+
+** Removed
+- =go-jira-comment-reply= and its key =C-c C-r= in the ticket view, on the board and during an edit session, since =C-c M-c= (=go-jira-comment-add=) replies too
 
 ** Fixed
 - Saving a description or a comment keeps its mentions. A mention used to go back to Jira as a broken link to a file named after the account ID
@@ -39,6 +44,7 @@ and this project adheres to [[https://semver.org/spec/v2.0.0.html][Semantic Vers
 - One key rule, =go-jira--key-regexp= in =go-jira-url.el=, serves every lookup of an issue key; =go-jira-embark.el= requires =go-jira-url=
 - =make test= runs =test/go-jira-tests.el= in an Emacs of its own, since the other test files fake =go-jira=. There the real =go-jira.el= renders generated issues with =go-jira-view-ticket= and edits their titles, and its key lookups run on generated keys
 - =make check-compile= fails on any compiler warning and compiles every shipped file, =go-jira-edit.el= included; CI runs it on Emacs 29.4 and 31.1. The code no longer uses what Emacs 31 and Org 9.8 mark obsolete: =if-let= and =when-let= became =if-let*= and =when-let*=, and inline images show through =org-link-preview-region= where Org has it
+- =go-jira-comment-post= returns the comment Jira reports instead of its ID, and =go-jira-comment-record= replaces =go-jira-comment-record-id=
 - New module =go-jira-mention.el=, which registers the =jira-user= Org link type. A package manager that links each file into its build directory, such as elpaca, needs a rebuild to pick it up
 
 * [[0.6.0]] - 2026-10-19

@@ -359,7 +359,13 @@
     (let ((own (copy-keymap go-jira-board-view-mode-map)))
       (set-keymap-parent own nil)
       (dolist (key '("C-c M-o" "C-c M-y"))
-        (expect (lookup-key own (kbd key)) :to-be nil)))))
+        (expect (lookup-key own (kbd key)) :to-be nil))))
+
+  (it "drafts comments and replies on C-c M-c and leaves C-c C-r to Org"
+    (expect (lookup-key go-jira-board-view-mode-map (kbd "C-c M-c")) :to-be 'go-jira-comment-add)
+    (let ((own (copy-keymap go-jira-board-view-mode-map)))
+      (set-keymap-parent own nil)
+      (expect (lookup-key own (kbd "C-c C-r")) :to-be nil))))
 
 (describe "go-jira-copy-url-at-point in a board"
   (before-each

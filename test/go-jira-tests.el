@@ -141,6 +141,52 @@ Org reads :TODO: and :PRIORITY: as its special properties, not the drawer's."
                           :to-equal '(:fields (:summary "Edited title"))))
               (kill-buffer buf))))))))
 
+(defun go-jira-tests--comment-meta (id)
+  "Return the heading and drawer of comment ID in the current buffer."
+  (save-excursion
+    (goto-char (point-min))
+    (re-search-forward (format "^:%s: %s$" go-jira-comment-id-property id))
+    (org-back-to-heading t)
+    (buffer-substring-no-properties (point) (save-excursion (org-end-of-meta-data) (point)))))
+
+(describe "A comment posted from the ticket view"
+  (it "shows the heading and drawer a refresh renders, as a comment or as a reply"
+    (tc/checking "posted from the view" 20
+                 [issue (go-jira-test-specs-gen :jira/viewed-issue)
+                  posted (go-jira-test-specs-gen :jira/posted-comment)
+                  pick gen/nat]
+      (let* ((key (gethash 'key issue))
+             (fields (gethash 'fields issue))
+             (comments (map-nested-elt fields '(comment comments)))
+             (ids (seq-map-indexed (lambda (_ i) (number-to-string (1+ i))) comments))
+             ;; Point goes in the comment PICK names, or on the ticket heading.
+             (target (nth (mod pick (1+ (length comments))) ids))
+             (id "888888"))
+        (puthash 'description nil fields)
+        (seq-do-indexed (lambda (c i) (puthash 'id (nth i ids) c) (puthash 'body "words" c)) comments)
+        (puthash 'id id posted)
+        (puthash 'body "posted words" posted)
+        (puthash 'self (format "%s/comment/%s" (gethash 'self issue) id) posted)
+        (unwind-protect
+            (let ((after-post
+                   (with-current-buffer (car (go-jira-tests--view issue nil))
+                     (goto-char (point-min))
+                     (when target
+                       (re-search-forward (format "^:%s: %s$" go-jira-comment-id-property target)))
+                     (cl-letf (((symbol-function 'go-jira-comment-post) (lambda (&rest _) posted))
+                               ((symbol-function 'go-jira--find-exe) (lambda (&optional _) "jira"))
+                               ((symbol-function 'message) #'ignore))
+                       (go-jira-comment-add)
+                       (insert "posted words")
+                       (go-jira-edit-submit))
+                     (go-jira-tests--comment-meta id))))
+              ;; The refresh: the same issue, now holding the posted comment.
+              (puthash 'comments (append comments (list posted)) (gethash 'comment fields))
+              (with-current-buffer (car (go-jira-tests--view issue (and target (list (cons id target)))))
+                (expect after-post :to-equal (go-jira-tests--comment-meta id))))
+          (when-let* ((buf (get-buffer (format "*Jira: %s*" key))))
+            (kill-buffer buf)))))))
+
 (describe "Cases the ticket view property found"
   (it "shows an issue whose description is an empty string"
     (let* ((issue (go-jira-test-specs-parse
@@ -190,6 +236,13 @@ Org reads :TODO: and :PRIORITY: as its special properties, not the drawer's."
               (go-jira-edit-submit))
             (expect sent :to-equal '(("10" . "[~accountid:b2] ok, thanks"))))
         (kill-buffer buf)))))
+
+(describe "go-jira-view-mode-map"
+  (it "drafts comments and replies on C-c M-c and leaves C-c C-r to Org"
+    (expect (lookup-key go-jira-view-mode-map (kbd "C-c M-c")) :to-be 'go-jira-comment-add)
+    (let ((own (copy-keymap go-jira-view-mode-map)))
+      (set-keymap-parent own nil)
+      (expect (lookup-key own (kbd "C-c C-r")) :to-be nil))))
 
 (describe "go-jira.el's key lookups"
   (it "find a generated key at point and on the kill ring, and describe it once"

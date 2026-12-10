@@ -162,7 +162,16 @@
       (insert "* A heading inside a comment body\nbody\n")
       (org-mode)
       (goto-char (point-min))
-      (expect (go-jira-comment-parent-id-at) :to-be nil))))
+      (expect (go-jira-comment-parent-id-at) :to-be nil)))
+
+  (it "reads the heading at POS rather than the one at point, and leaves point"
+    (with-temp-buffer
+      (insert "* C\nbody\n* R\n:PROPERTIES:\n:JIRA_PARENT_ID: 456\n:END:\nreply\n")
+      (org-mode)
+      (goto-char (point-min))
+      (expect (go-jira-comment-parent-id-at (save-excursion (search-forward "* R") (point)))
+              :to-equal "456")
+      (expect (point) :to-equal (point-min)))))
 
 ;;; Tests: the body boundary
 
@@ -215,10 +224,21 @@
 
     (it "POSTs a new comment to the comment endpoint"
       (setq output "{\"id\":\"1211651\"}")
-      (expect (go-jira-comment-post "SAC-123" "hello") :to-equal "1211651")
+      (expect (gethash 'id (go-jira-comment-post "SAC-123" "hello")) :to-equal "1211651")
       (expect captured :to-equal
               '("request" "rest/api/2/issue/SAC-123/comment"
                 "{\"body\":\"hello\"}" "--method" "POST")))
+
+    (it "returns the comment Jira reports, author and creation time included"
+      (setq output (concat "{\"id\":\"1211651\",\"created\":\"2026-09-02T14:14:00.000+0200\","
+                           "\"author\":{\"displayName\":\"Ag Ibragimov\"}}"))
+      (let ((comment (go-jira-comment-post "SAC-123" "hello")))
+        (expect (gethash 'created comment) :to-equal "2026-09-02T14:14:00.000+0200")
+        (expect (gethash 'displayName (gethash 'author comment)) :to-equal "Ag Ibragimov")))
+
+    (it "returns nil when Jira answers with no JSON object"
+      (setq output "[1]")
+      (expect (go-jira-comment-post "SAC-123" "hello") :to-be nil))
 
     (it "POSTs a reply with a numeric parentId"
       ;; Jira rejects a string here, so the ID read back from the drawer has
@@ -244,7 +264,7 @@
       ;; The old check matched "error" anywhere in the output, and the
       ;; response echoes the comment body back.
       (setq output "{\"id\":\"1\",\"body\":\"the job failed with an error\"}")
-      (expect (go-jira-comment-post "SAC-123" "the job failed with an error")
+      (expect (gethash 'id (go-jira-comment-post "SAC-123" "the job failed with an error"))
               :to-equal "1"))
 
     (it "signals when Jira reports errorMessages"
@@ -255,23 +275,194 @@
       (setq exit-code 1 output "")
       (expect (go-jira-comment-post "SAC-123" "hello") :to-throw 'error))))
 
-(describe "go-jira-comment-record-id"
-  (it "writes the ID Jira assigned onto the comment heading"
+(describe "go-jira-comment--browse-url"
+  (it "takes the host from the REST URL of a comment"
+    (expect (go-jira-comment--browse-url
+             "https://example.atlassian.net/rest/api/2/issue/682529/comment/1359106" "SAC-123")
+            :to-equal go-jira-comment-test--base-url))
+
+  (it "keeps the context path of a Jira served below the host"
+    (expect (go-jira-comment--browse-url "https://host/jira/rest/api/2/issue/1/comment/2" "SAC-123")
+            :to-equal "https://host/jira/browse/SAC-123"))
+
+  (it "keeps a context path named rest, as the renderers do"
+    ;; The smallest case the browse URL property found.
+    (expect (go-jira-comment--browse-url
+             "https://example.atlassian.net/rest/rest/api/2/issue/1/comment/1" "SAC-1")
+            :to-equal "https://example.atlassian.net/rest/browse/SAC-1"))
+
+  (it "returns nil without a REST URL or a key"
+    (expect (go-jira-comment--browse-url nil "SAC-123") :to-be nil)
+    (expect (go-jira-comment--browse-url "https://host/browse/SAC-1" "SAC-123") :to-be nil)
+    (expect (go-jira-comment--browse-url "https://host/rest/api/2/issue/1" nil) :to-be nil)))
+
+(defun go-jira-comment-test--posted (id &rest fields)
+  "Return comment ID as Jira reports a post, with FIELDS overriding the defaults.
+FIELDS is a plist of :author, :created and :self."
+  (let ((comment (make-hash-table :test 'eq))
+        (author (make-hash-table :test 'eq))
+        (name (if (plist-member fields :author) (plist-get fields :author) "Ag Ibragimov")))
+    (puthash 'displayName name author)
+    (puthash 'id id comment)
+    (puthash 'author (and name author) comment)
+    (puthash 'created (if (plist-member fields :created) (plist-get fields :created)
+                        "2026-09-02T14:14:00.000+0200")
+             comment)
+    (puthash 'self (if (plist-member fields :self) (plist-get fields :self)
+                     (format "https://example.atlassian.net/rest/api/2/issue/10/comment/%s" id))
+             comment)
+    comment))
+
+(defun go-jira-comment-test--record (text comment &optional point-at)
+  "Record COMMENT on the draft that starts TEXT, and return the buffer text.
+Point starts after POINT-AT, a string in TEXT, and the result is a cons of
+the text and the text from point to the end of its line."
+  (with-temp-buffer
+    (insert text)
+    (org-mode)
+    (goto-char (point-min))
+    (let ((marker (point-marker)))
+      (when point-at (search-forward point-at))
+      (go-jira-comment-record marker "SAC-123" comment)
+      (cons (buffer-substring-no-properties (point-min) (point-max))
+            (buffer-substring-no-properties (point) (line-end-position))))))
+
+(describe "go-jira-comment-record"
+  (it "gives a posted draft the heading and drawer a refresh renders"
+    (expect (car (go-jira-comment-test--record
+                  "*** New comment\nbody text\n" (go-jira-comment-test--posted "1211651")))
+            :to-equal
+            (concat (go-jira-comment-test--render
+                     3 "Ag Ibragimov" "2026-09-02T14:14:00.000+0200" "1211651" nil
+                     go-jira-comment-test--base-url)
+                    "body text\n")))
+
+  (it "links the heading to the comment on the issue it was posted to"
+    (expect (car (go-jira-comment-test--record
+                  "*** New comment\nbody text\n" (go-jira-comment-test--posted "1211651")))
+            :to-match (regexp-quote "[[https://example.atlassian.net/browse/SAC-123?focusedCommentId=1211651")))
+
+  (it "keeps a reply's parent, written after the ID as the renderer writes it"
+    (expect (car (go-jira-comment-test--record
+                  "**** New comment\n:PROPERTIES:\n:JIRA_PARENT_ID: 1211639\n:END:\nreply text\n"
+                  (go-jira-comment-test--posted "1211652")))
+            :to-equal
+            (concat (go-jira-comment-test--render
+                     4 "Ag Ibragimov" "2026-09-02T14:14:00.000+0200" "1211652" "1211639"
+                     go-jira-comment-test--base-url)
+                    "reply text\n")))
+
+  (it "leaves the body and the comments after it alone, and point where it was"
+    (let ((result (go-jira-comment-test--record
+                   "*** New comment\nfirst line\nsecond line\n*** Jo - x\n:PROPERTIES:\n:JIRA_COMMENT_ID: 7\n:END:\nold\n"
+                   (go-jira-comment-test--posted "1211651") "first ")))
+      (expect (car result) :to-match
+              (regexp-quote ":END:\nfirst line\nsecond line\n*** Jo - x\n:PROPERTIES:\n:JIRA_COMMENT_ID: 7\n:END:\nold\n"))
+      (expect (cdr result) :to-equal "line")))
+
+  (it "writes no link when Jira reports no REST URL, and keeps the ID"
+    (let ((text (car (go-jira-comment-test--record
+                      "*** New comment\nbody\n" (go-jira-comment-test--posted "1211651" :self nil)))))
+      (expect text :to-match
+              "^\\*\\*\\* Ag Ibragimov - [0-9]\\{4\\}-[0-9][0-9]-[0-9][0-9] [[:alpha:]]+ [0-9:]+$")
+      (expect text :to-match "^:JIRA_COMMENT_ID: 1211651$")))
+
+  (it "names an author Jira does not report Unknown"
+    (expect (car (go-jira-comment-test--record
+                  "*** New comment\nbody\n" (go-jira-comment-test--posted "1211651" :author nil)))
+            :to-match "^\\*\\*\\* Unknown - "))
+
+  (it "hides the drawer it writes, as a refresh does"
     (with-temp-buffer
-      (insert "* New comment\nbody\n")
+      (insert "*** New comment\nbody\n")
       (org-mode)
+      (go-jira-comment-record (copy-marker (point-min)) "SAC-123"
+                              (go-jira-comment-test--posted "1211651"))
       (goto-char (point-min))
-      (go-jira-comment-record-id (point-marker) "1211651")
+      (re-search-forward "^:JIRA_COMMENT_ID:")
+      (expect (invisible-p (point)) :to-be-truthy)
+      (re-search-forward "^body")
+      (expect (invisible-p (point)) :not :to-be-truthy)))
+
+  (it "writes into a buffer that is read-only, as a ticket view is outside an edit session"
+    (with-temp-buffer
+      (insert "*** New comment\nbody\n")
+      (org-mode)
+      (setq buffer-read-only t)
+      (go-jira-comment-record (copy-marker (point-min)) "SAC-123"
+                              (go-jira-comment-test--posted "1211651"))
       (goto-char (point-min))
       (expect (go-jira-comment-id-at) :to-equal "1211651")))
 
-  (it "does nothing without an ID"
+  (it "changes nothing when Jira reports no comment or no ID"
+    (dolist (comment (list nil (make-hash-table :test 'eq)))
+      (expect (car (go-jira-comment-test--record "*** New comment\nbody\n" comment))
+              :to-equal "*** New comment\nbody\n"))))
+
+;;; Tests: which thread point is in
+
+(defconst go-jira-comment-test--thread
+  "* SAC-123: Title
+** Description
+desc
+*** A heading in the description
+** Comments
+*** Ag - x
+:PROPERTIES:
+:JIRA_COMMENT_ID: 100
+:END:
+comment body
+**** A heading in the comment body
+under it
+**** Bo - y
+:PROPERTIES:
+:JIRA_COMMENT_ID: 101
+:JIRA_PARENT_ID: 100
+:END:
+reply body
+***** A heading in the reply body
+under that
+*** Old - [[https://x?focusedCommentId=200][ts]]
+rendered before comments had a drawer
+"
+  "A thread with headings in a comment body and in a reply body.")
+
+(describe "go-jira-comment-thread-root-id"
+  (dolist (spot '(("^\\*\\*\\* Ag" "100" "a comment heading")
+                  ("^comment body" "100" "a comment body")
+                  ("^\\*\\*\\*\\* A heading in the comment body" "100" "a heading in a comment body")
+                  ("^under it" "100" "the text under that heading")
+                  ("^\\*\\*\\*\\* Bo" "100" "a reply heading")
+                  ("^reply body" "100" "a reply body")
+                  ("^under that" "100" "a heading in a reply body")
+                  ("^rendered before" "200" "a comment that has only the heading anchor")
+                  ("^\\*\\* Comments" nil "the Comments heading")
+                  ("^desc" nil "the description")
+                  ("^\\*\\*\\* A heading in the description" nil "a heading in the description")))
+    (it (format "returns %s on %s" (or (nth 1 spot) "nil") (nth 2 spot))
+      (with-temp-buffer
+        (insert go-jira-comment-test--thread)
+        (org-mode)
+        (goto-char (point-min))
+        (re-search-forward (nth 0 spot))
+        (expect (go-jira-comment-thread-root-id) :to-equal (nth 1 spot)))))
+
+  (it "returns nil before the first heading"
     (with-temp-buffer
-      (insert "* New comment\nbody\n")
+      (insert "preamble\n" go-jira-comment-test--thread)
       (org-mode)
       (goto-char (point-min))
-      (go-jira-comment-record-id (point-marker) nil)
-      (expect (buffer-string) :not :to-match ":PROPERTIES:"))))
+      (expect (go-jira-comment-thread-root-id) :to-be nil)))
+
+  (it "finds the comment when its heading is folded out of sight"
+    (with-temp-buffer
+      (insert go-jira-comment-test--thread)
+      (org-mode)
+      (goto-char (point-min))
+      (re-search-forward "^\\*\\* Comments")
+      (org-fold-hide-subtree)
+      (re-search-forward "^comment body")
+      (expect (go-jira-comment-thread-root-id) :to-equal "100"))))
 
 (provide 'go-jira-comment-tests)
 ;;; go-jira-comment-tests.el ends here

@@ -43,6 +43,24 @@
                        (go-jira-comment-e2e-comments)))))
     (when (gethash 'parentId c) (format "%s" (gethash 'parentId c)))))
 
+(defun go-jira-comment-e2e-meta (id)
+  "Return the heading and drawer of comment ID in the current buffer, or nil."
+  (save-excursion
+    (goto-char (point-min))
+    (when (re-search-forward (format "^:JIRA_COMMENT_ID: %s$" id) nil t)
+      (org-back-to-heading t)
+      (buffer-substring-no-properties (point) (save-excursion (org-end-of-meta-data) (point))))))
+
+(defvar go-jira-comment-e2e-posted-meta nil
+  "Heading and drawer of each comment right after its post, by ID.")
+
+(defun go-jira-comment-e2e-check-refreshed (id)
+  "Check that a refresh renders comment ID as its post left it."
+  (go-jira-comment-e2e-check
+   (format "a refresh renders the heading and drawer of %s as the post left them" id)
+   (equal (cdr (assoc id go-jira-comment-e2e-posted-meta))
+          (go-jira-comment-e2e-meta id))))
+
 (defun go-jira-comment-e2e-render ()
   "Render the ticket without disturbing window layout, return its buffer."
   (let ((go-jira-display-images nil))
@@ -89,14 +107,19 @@
           ;; Without this the next edit posts a copy instead of amending.
           (go-jira-comment-e2e-check
            "Jira's comment ID was recorded in the buffer"
-           (save-excursion
-             (goto-char (point-min))
-             (and (re-search-forward "New comment" nil t)
-                  (equal (car new) (go-jira-comment-id-at)))))))
+           (go-jira-comment-e2e-meta (car new)))
+          (go-jira-comment-e2e-check
+           "the heading shows the author and time instead of New comment"
+           (not (save-excursion
+                  (goto-char (point-min))
+                  (re-search-forward "^\\*+ New comment$" nil t))))
+          (push (cons (car new) (go-jira-comment-e2e-meta (car new)))
+                go-jira-comment-e2e-posted-meta)))
 
       ;; ── PHASE 2: edit, the reported bug ─────────────────────────
       (princ "\n── PHASE 2: Edit that comment ──\n\n")
       (with-current-buffer (go-jira-comment-e2e-render)
+        (go-jira-comment-e2e-check-refreshed (car go-jira-comment-e2e-created))
         (goto-char (point-min))
         (re-search-forward "gj e2e first body")
         (go-jira-edit)
@@ -118,7 +141,8 @@
       (with-current-buffer (go-jira-comment-e2e-render)
         (goto-char (point-min))
         (re-search-forward "gj e2e first body EDITED")
-        (go-jira-comment-reply)
+        ;; Point in a comment makes the draft a reply.
+        (go-jira-comment-add)
         (insert "gj e2e reply body")
         (go-jira-edit-submit)
         (let ((new (seq-difference (go-jira-comment-e2e-ids)
@@ -136,12 +160,20 @@
              "reply body has no drawer text"
              (not (string-match-p ":PROPERTIES:\\|JIRA_"
                                   (go-jira-comment-e2e-body (car new)))))
+            (go-jira-comment-e2e-check
+             "the reply's drawer carries its own ID and its parent's"
+             (string-match-p (format ":JIRA_COMMENT_ID: %s\n:JIRA_PARENT_ID: %s\n"
+                                     (car new) (car go-jira-comment-e2e-created))
+                             (or (go-jira-comment-e2e-meta (car new)) "")))
+            (push (cons (car new) (go-jira-comment-e2e-meta (car new)))
+                  go-jira-comment-e2e-posted-meta)
             (setq go-jira-comment-e2e-created
                   (append go-jira-comment-e2e-created new)))))
 
       ;; ── PHASE 4: heading inside a comment body ──────────────────
       (princ "\n── PHASE 4: A heading inside a comment body ──\n\n")
       (with-current-buffer (go-jira-comment-e2e-render)
+        (go-jira-comment-e2e-check-refreshed (cadr go-jira-comment-e2e-created))
         (goto-char (point-min))
         (re-search-forward "gj e2e first body EDITED")
         (go-jira-edit)
